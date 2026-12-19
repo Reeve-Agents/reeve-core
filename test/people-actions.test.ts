@@ -5,55 +5,36 @@ import { PeopleActions } from '../src/departments/people/actions';
 import { peopleContract, peopleToolDefinitions, publishScheduleDefinition, approvePayDefinition } from '../src/departments/people/contract';
 import { cafePeople, cafeSlots, cafeLimits, cafePayPolicy } from '../src/departments/people/fixtures';
 import { buildSchedule, checkDraft, makePayDraft } from '../src/departments/people/draft';
-
+import { exportPeopleReceipts } from '../src/departments/people/receipt-export';
+import { verifyReceiptExport } from '../src/departments/receipt-verifier';
 const now = '2026-12-19T00:00:00Z';
 describe('people demo guardrails', () => {
-  it('schedules every fixture slot without checker violations', () => {
+  it('schedules fixture slots without checker violations', () => {
     const result = buildSchedule(cafePeople, cafeSlots, cafeLimits);
     expect(result.uncovered).toEqual([]);
     expect(result.shifts).toHaveLength(cafeSlots.length);
     expect(checkDraft(cafePeople, result.shifts, [], makePayDraft(cafePeople, [], cafePayPolicy), cafePayPolicy)).toEqual([]);
     expect(validateDepartmentContract(peopleContract)).toEqual([]);
   });
-  it('refuses changed arguments', async () => {
+  it('records bound refusals and a log-only success in a verifiable chain', async () => {
     const actions = new PeopleActions();
-    const req = { tool: publishScheduleDefinition.name, args: { schedule: ['a'] }, idempotency_key: 'schedule-1' };
-    const approval = actions.guard.grant(peopleContract, req, 'approve', now);
-    const result = await actions.run({ ...req, args: { schedule: ['b'] } }, approval, now);
-    expect(result).toMatchObject({ status: 'refused', code: 'ARGS_CHANGED' });
-    expect(actions.log).toHaveLength(0);
-  });
-  it('refuses pay draft approval without a real passkey', async () => {
-    const actions = new PeopleActions();
-    const req = { tool: approvePayDefinition.name, args: { draft: [] }, idempotency_key: 'pay-1' };
-    const approval = actions.guard.grant(peopleContract, req, 'approve', now);
-    expect(await actions.run(req, approval, now)).toMatchObject({ status: 'refused', code: 'IRREVERSIBLE_NEEDS_PASSKEY' });
-    expect(actions.log).toHaveLength(0);
-  });
-  it('refuses a changed tool definition', async () => {
-    const actions = new PeopleActions();
-    const req = { tool: publishScheduleDefinition.name, args: { schedule: [] }, idempotency_key: 'schedule-2' };
-    const approval = actions.guard.grant(peopleContract, req, 'approve', now);
-    const drift = [{ ...peopleToolDefinitions[0], description: 'changed' }, peopleToolDefinitions[1]];
-    expect(await actions.run(req, approval, now, drift)).toMatchObject({ status: 'refused', code: 'DESCRIPTION_CHANGED' });
-    expect(actions.log).toHaveLength(0);
-  });
-  it('records an approved schedule only in the local log and refuses a replay', async () => {
-    const actions = new PeopleActions();
-    const req = { tool: publishScheduleDefinition.name, args: { schedule: [] }, idempotency_key: 'schedule-3' };
-    const approval = actions.guard.grant(peopleContract, req, 'approve', now);
-    expect(await actions.run(req, approval, now)).toMatchObject({ status: 'done', result: { status: 'logged_only' } });
-    expect(await actions.run(req, approval, now)).toMatchObject({ status: 'refused', code: 'REPLAY_AFTER_SUCCESS' });
+    const prep = actions.prepare(publishScheduleDefinition.name, 'week', 'slot', { schedule: ['a'] }, now);
+    if (!prep.ok) throw new Error(prep.code);
+    expect(await actions.run(prep.ticket, now, { schedule: ['b'] })).toMatchObject({ status: 'refused', code: 'ARGS_CHANGED' });
+    expect(await actions.run(prep.ticket, now, undefined, [{ ...peopleToolDefinitions[0], description: 'drift' }])).toMatchObject({ status: 'refused', code: 'DESCRIPTION_CHANGED' });
+    expect(await actions.run(prep.ticket, now)).toMatchObject({ status: 'done' });
+    expect(await actions.run(prep.ticket, now)).toMatchObject({ status: 'refused', code: 'REPLAY_AFTER_SUCCESS' });
     expect(actions.log).toHaveLength(1);
+    const doc = exportPeopleReceipts(actions.store.receipts, peopleContract);
+    expect(verifyReceiptExport(JSON.stringify(doc))).toMatchObject({ ok: true, receipt_count: 4 });
+    doc.receipts[0]!.usage.cost_idr = 1;
+    expect(verifyReceiptExport(JSON.stringify(doc))).toMatchObject({ ok: false, code: 'CONTENT_HASH' });
   });
-  it('refuses an estimate over the owner-set budget before the local action', async () => {
+  it('refuses pay and cost before grant without writing a receipt', () => {
     const gate = new CostGate({ owner: 'owner', department: 'people', task: 'demo', cap_per_run_idr: 2, max_calls_per_run: 4 });
-    const actions = new PeopleActions(undefined, gate);
-    const req = { tool: publishScheduleDefinition.name, args: { schedule: [] }, idempotency_key: 'cost-1' };
-    const approval = actions.guard.grant(peopleContract, req, 'approve', now);
-    expect(await actions.run(req, approval, now, peopleToolDefinitions, { idr: 3, provider: 'local', model: 'test' })).toMatchObject({ status: 'refused', code: 'CAP_EXCEEDED' });
-    expect(actions.log).toHaveLength(0);
-    expect(gate.spentIdr).toBe(0);
+    const actions = new PeopleActions(gate);
+    expect(actions.prepare(approvePayDefinition.name, 'week', 'pay-a', { draft: [] }, now)).toMatchObject({ ok: false, code: 'IRREVERSIBLE_NEEDS_PASSKEY' });
+    expect(actions.prepare(publishScheduleDefinition.name, 'week', 'slot', { schedule: [] }, now, { idr: 3, provider: 'local', model: 'test' })).toMatchObject({ ok: false, code: 'CAP_EXCEEDED' });
+    expect(actions.store.receipts).toHaveLength(0);
   });
-
 });
