@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { buildSchedule, checkDraft, makePayDraft, type Person, type Policy } from '../src/departments/people/draft';
+
+const people: Person[] = [{ key: 'staff-a', available: [0, 1, 2, 3, 4, 5], leave: [2], hourlyRate: 20 }];
+const policy: Policy = { maxShift: 8, minHourly: 15, overtimeAfter: 8, overtimeMultiplier: 1.5 };
+describe('people draft', () => {
+  it('leaves a shift uncovered while the person is on leave', () => {
+    expect(buildSchedule(people, [{ day: 2, start: 8, end: 16 }], { maxDailyHours: 8, maxWeeklyHours: 40, minRestHours: 10 }).uncovered).toEqual([0]);
+  });
+  it('reports slots that violate the rest gap or weekly limit', () => {
+    const result = buildSchedule(people, [{day: 0, start: 16, end: 24}, {day: 1, start: 6, end: 10}, {day: 3, start: 8, end: 16}], { maxDailyHours: 8, maxWeeklyHours: 8, minRestHours: 10 });
+    expect(result.shifts).toHaveLength(1);
+    expect(result.uncovered).toEqual([1, 2]);
+  });
+  it('rejects invalid limits', () => {
+    expect(() => buildSchedule(people, [], { maxDailyHours: NaN, maxWeeklyHours: 40, minRestHours: 10 })).toThrow('INVALID_LIMIT');
+  });
+  it('flags missing overtime in an altered pay draft', () => {
+    const attendance = [{ person: 'staff-a', day: 1, hours: 9 }];
+    const pay = makePayDraft(people, attendance, policy);
+    expect(pay[0]?.overtime).toBe(30);
+    expect(checkDraft(people, [], attendance, [{ ...pay[0]!, overtime: 0 }], policy)).toContain('missing_overtime');
+  });
+});
