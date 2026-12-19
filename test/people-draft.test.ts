@@ -30,4 +30,12 @@ describe('people draft', () => {
     expect(() => makePayDraft(people, [], { ...policy, overtimeMultiplier: NaN })).toThrow('INVALID_PAY_POLICY');
   });
 
+  it('enforces prior-week rest and rolling hours', () => {
+    const limits = { maxDailyHours: 8, maxWeeklyHours: 8, minRestHours: 12 };
+    const prior = [{ person: 'staff-a', day: -1, start: 16, end: 24 }];
+    expect(buildSchedule(people, [{ day: 0, start: 8, end: 16 }], limits, prior).uncovered).toEqual([0]);
+    expect(buildSchedule(people, [{ day: 1, start: 8, end: 16 }], limits, prior).uncovered).toEqual([0]);
+    expect(() => buildSchedule(people, [], limits, [{ ...prior[0]!, day: -8 }])).toThrow('INVALID_PREVIOUS_SHIFT');
+  });
+
 });

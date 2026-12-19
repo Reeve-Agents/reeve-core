@@ -22,25 +22,36 @@ export function validateScheduleInput(people: readonly Person[], openings: reado
   return [...issues];
 }
 
+/** Previous-week days are -7 through -1; the rolling week is 168 hours. */
+export function checkScheduleLimits(shifts: readonly Shift[], previous: readonly Shift[], limits: ScheduleLimits): Array<'REST_GAP' | 'DAILY_LIMIT' | 'ROLLING_LIMIT'> {
+  const problems = new Set<'REST_GAP' | 'DAILY_LIMIT' | 'ROLLING_LIMIT'>();
+  for (const person of new Set(shifts.map(s => s.person))) {
+    const current = shifts.filter(s => s.person === person);
+    const all = [...previous.filter(s => s.person === person), ...current];
+    for (const shift of current) {
+      const a = shift.day * 24 + shift.start, b = shift.day * 24 + shift.end;
+      if (all.some(other => other !== shift && (() => { const c = other.day * 24 + other.start, d = other.day * 24 + other.end; return b <= c ? c - b < limits.minRestHours : d <= a ? a - d < limits.minRestHours : true; })())) problems.add('REST_GAP');
+      if (current.filter(s => s.day === shift.day).reduce((sum,s) => sum + s.end - s.start, 0) > limits.maxDailyHours) problems.add('DAILY_LIMIT');
+    }
+    const ends = all.flatMap(s => [s.day * 24 + s.end, s.day * 24 + s.start + 168]);
+    for (const end of ends) {
+      const hours = all.reduce((sum,s) => sum + Math.max(0, Math.min(end, s.day * 24 + s.end) - Math.max(end - 168, s.day * 24 + s.start)), 0);
+      if (hours > limits.maxWeeklyHours) problems.add('ROLLING_LIMIT');
+    }
+  }
+  return [...problems];
+}
+
 /** Each slot is covered or its index is returned. Times are local hour offsets in one week. */
-export function buildSchedule(people: readonly Person[], openings: readonly Omit<Shift, 'person'>[], limits: ScheduleLimits): { shifts: Shift[]; uncovered: number[] } {
+export function buildSchedule(people: readonly Person[], openings: readonly Omit<Shift, 'person'>[], limits: ScheduleLimits, previous: readonly Shift[] = []): { shifts: Shift[]; uncovered: number[] } {
+  if (previous.some(s => !people.some(p => p.key === s.person) || !Number.isInteger(s.day) || s.day < -7 || s.day > -1 || !Number.isFinite(s.start) || !Number.isFinite(s.end) || s.start < 0 || s.end > 24 || s.start >= s.end)) throw new Error('INVALID_PREVIOUS_SHIFT');
   const issues = validateScheduleInput(people, openings, limits);
   if (issues.length) throw new Error(`INVALID_INPUT: ${issues.join(', ')}`);
   const shifts: Shift[] = [];
   const uncovered: number[] = [];
   for (const [i, opening] of openings.entries()) {
-    const duration = opening.end - opening.start;
-    const start = opening.day * 24 + opening.start, end = opening.day * 24 + opening.end;
-    const candidate = people.find((p) => {
-      if (!p.available.includes(opening.day) || p.leave.includes(opening.day)) return false;
-      const assigned = shifts.filter(s => s.person === p.key);
-      const daily = assigned.filter(s => s.day === opening.day).reduce((n,s) => n + s.end - s.start, 0);
-      const weekly = assigned.reduce((n,s) => n + s.end - s.start, 0);
-      return daily + duration <= limits.maxDailyHours && weekly + duration <= limits.maxWeeklyHours && assigned.every(s => {
-        const a = s.day * 24 + s.start, b = s.day * 24 + s.end;
-        return end <= a ? a - end >= limits.minRestHours : b <= start && start - b >= limits.minRestHours;
-      });
-    });
+    const candidate = people.find(p => p.available.includes(opening.day) && !p.leave.includes(opening.day)
+      && checkScheduleLimits([...shifts, { ...opening, person: p.key }], previous, limits).length === 0);
     if (candidate) shifts.push({ ...opening, person: candidate.key });
     else uncovered.push(i);
   }
