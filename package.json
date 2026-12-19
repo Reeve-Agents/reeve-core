@@ -16,7 +16,9 @@
   "repository": "github:Reeve-Agents/reeve-core",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:verifier": "node scripts/build-verifier-page.mjs",
+    "verify:receipts": "node scripts/verify-receipts.mjs"
   },
   "dependencies": {
     "zod": "^4.6.7"

@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<meta name="referrer" content="no-referrer">
+<title>Reeve receipt checker</title>
+<style>
+:root{color-scheme:light dark;--ok:#136f3a;--bad:#a4161a;--mut:#5b6470;--bd:#c9ced6;--bg:#fff;--fg:#14181f}
+@media (prefers-color-scheme:dark){:root{--ok:#5fd18b;--bad:#ff8a8d;--mut:#9aa4b2;--bd:#3a414c;--bg:#12151a;--fg:#e8ebf0}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:46rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+h1{font-size:1.4rem;margin:0 0 .25rem}
+.sub{color:var(--mut);margin:0 0 1rem}
+.bar{display:flex;gap:.5rem;justify-content:flex-end;margin-bottom:.5rem}
+button{font:inherit;padding:.45rem .9rem;border:1px solid var(--bd);border-radius:.4rem;background:transparent;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+#drop{border:2px dashed var(--bd);border-radius:.6rem;padding:1.6rem 1rem;text-align:center;cursor:pointer}
+#drop.over,#drop:focus{border-color:var(--fg);outline:none}
+textarea{width:100%;min-height:6rem;margin-top:.75rem;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;background:transparent;color:inherit;border:1px solid var(--bd);border-radius:.4rem;padding:.5rem}
+label{display:block;margin-top:.75rem;font-size:.9rem;color:var(--mut)}
+input[type=text]{width:100%;font:13px ui-monospace,Menlo,Consolas,monospace;padding:.4rem .5rem;background:transparent;color:inherit;border:1px solid var(--bd);border-radius:.4rem}
+#go{margin-top:.9rem}
+#out{margin-top:1.2rem;border:2px solid var(--bd);border-radius:.6rem;padding:1rem}
+#out.ok{border-color:var(--ok)}#out.bad{border-color:var(--bad)}
+#verdict{font-size:1.25rem;font-weight:700;margin:0}
+.ok #verdict{color:var(--ok)}.bad #verdict{color:var(--bad)}
+#msg{margin:.4rem 0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem .8rem;margin:.6rem 0 0;font-size:.9rem}
+dt{color:var(--mut)}dd{margin:0;word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem}
+footer{margin-top:1.6rem;font-size:.9rem;color:var(--mut)}
+footer h2{font-size:1rem;margin:.8rem 0 .2rem;color:var(--fg)}
+footer ul{margin:.2rem 0 0;padding-left:1.2rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div class="bar"><button id="lang-en" type="button" aria-pressed="true">EN</button><button id="lang-id" type="button" aria-pressed="false">ID</button></div>
+<h1 id="t-title"></h1>
+<p class="sub" id="t-sub"></p>
+<div id="drop" tabindex="0" role="button"><span id="drop-text"></span></div>
+<input id="pick" type="file" accept=".json,application/json,text/plain" hidden>
+<textarea id="pasted" spellcheck="false" autocomplete="off"></textarea>
+<label for="exp-head" id="l-head"></label>
+<input id="exp-head" type="text" autocomplete="off" spellcheck="false">
+<label for="exp-contract" id="l-contract"></label>
+<input id="exp-contract" type="text" autocomplete="off" spellcheck="false">
+<button id="go" type="button"></button>
+<section id="out" hidden aria-live="polite">
+<p id="verdict"></p>
+<p id="msg"></p>
+<dl id="facts"></dl>
+<p id="tip" hidden></p>
+</section>
+<footer>
+<h2 id="t-proves"></h2><ul id="l-proves"></ul>
+<h2 id="t-not"></h2><ul id="l-not"></ul>
+</footer>
+</main>
+<script>
+/* core:start */
+/*
+ * Independent receipt verifier (core).
+ *
+ * This file is the single source of the check. It is used three ways: imported by the library, run by
+ * the Node CLI, and copied (types stripped) into the offline HTML page. For that reason it has NO imports,
+ * touches no network, no file and no clock, and uses only syntax that Node can strip (no enums, no namespaces).
+ *
+ * What a pass proves: the file is internally consistent, so it was not edited after export.
+ * What it does not prove: that the business facts in it are true, that a real person approved, or that the
+ * file is the whole history (a shorter prefix of a valid chain is also valid; use an expected head hash).
+ */
+
+const RECEIPT_EXPORT_FORMAT = "reeve-receipt-export";
+const RECEIPT_EXPORT_VERSION = 1;
+const GENESIS_HASH = "0".repeat(64);
+const SUPPORTED_DEPARTMENTS = ["marketing"];
+const MAX_EXPORT_CHARS = 5_000_000;
+/** Same ceiling as the action guard: an approval lives at most one day. */
+const MAX_BINDING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const KNOWN_OUTCOMES = ["logged_not_published", "held_check_failed", "owner_rejected", "uncertain", "refused_tool_drift", "refused_approval"];
+/** Outcomes where the tool was never called. They do not close an action key. */
+const REFUSED_STATUSES = ["refused_tool_drift", "refused_approval"];
+const APPROVED_STATUSES = ["logged_not_published", "uncertain", "refused_tool_drift", "refused_approval"];
+const APPROVAL_METHODS = ["demo-stub-no-passkey"];
+
+// ---------------------------------------------------------------------------------------------
+// Hashing: a small pure SHA-256, so the page needs no library and no browser crypto API.
+// ---------------------------------------------------------------------------------------------
+
+const PRIMES           = [];
+for (let n = 2; PRIMES.length < 64; n++) {
+  let prime = true;
+  for (let d = 2; d * d <= n; d++) {
+    if (n % d === 0) {
+      prime = false;
+      break;
+    }
+  }
+  if (prime) PRIMES.push(n);
+}
+const frac32 = (x        )         => Math.floor((x - Math.floor(x)) * 4294967296);
+const SHA_K           = PRIMES.map((p) => frac32(Math.cbrt(p)));
+const SHA_H0           = PRIMES.slice(0, 8).map((p) => frac32(Math.sqrt(p)));
+const rotr = (x        , n        )         => (x >>> n) | (x << (32 - n));
+
+function sha256Hex(text        )         {
+  const data = new TextEncoder().encode(text);
+  const len = data.length;
+  const total = Math.ceil((len + 9) / 64) * 64;
+  const buf = new Uint8Array(total);
+  buf.set(data);
+  buf[len] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(total - 8, Math.floor((len * 8) / 4294967296));
+  view.setUint32(total - 4, (len * 8) >>> 0);
+  const h = SHA_H0.map((x) => x | 0);
+  const w = new Uint32Array(64);
+  for (let off = 0; off < total; off += 64) {
+    for (let t = 0; t < 16; t++) w[t] = view.getUint32(off + 4 * t);
+    for (let t = 16; t < 64; t++) {
+      const a = w[t - 15]          ;
+      const b = w[t - 2]          ;
+      const s0 = rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3);
+      const s1 = rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10);
+      w[t] = (w[t - 16]          ) + s0 + (w[t - 7]          ) + s1;
+    }
+    let [a, b, c, d, e, f, g, hh] = h                                                                    ;
+    for (let t = 0; t < 64; t++) {
+      const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + (SHA_K[t]          ) + (w[t]          );
+      const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+      hh = g;
+      g = f;
+      f = e;
+      e = (d + t1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) | 0;
+    }
+    h[0] = ((h[0]          ) + a) | 0;
+    h[1] = ((h[1]          ) + b) | 0;
+    h[2] = ((h[2]          ) + c) | 0;
+    h[3] = ((h[3]          ) + d) | 0;
+    h[4] = ((h[4]          ) + e) | 0;
+    h[5] = ((h[5]          ) + f) | 0;
+    h[6] = ((h[6]          ) + g) | 0;
+    h[7] = ((h[7]          ) + hh) | 0;
+  }
+  return h.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
+}
+
+/** JSON with sorted object keys, so equal values always hash equally. */
+function canonicalJson(value         )         {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value                           )
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+/** The hash of a receipt: sha256 of the canonical JSON of the receipt without its own receipt_hash. */
+function receiptHashOf(publicBody         )         {
+  return sha256Hex(canonicalJson(publicBody));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reason codes, with plain messages in English and Indonesian.
+// ---------------------------------------------------------------------------------------------
+
+                        
+              
+                    
+                
+                         
+                            
+               
+                   
+                       
+                     
+                  
+              
+               
+                  
+                       
+                
+                     
+                            
+                      
+                         
+                       
+                     
+                     
+                      
+                    
+                  
+                    
+                   
+                            
+                                 
+
+const VERIFY_MESSAGES                                                 = {
+  NOT_JSON: { en: "the file is not valid JSON, or it is cut off", id: "berkas bukan JSON yang sah, atau terpotong" },
+  FILE_TOO_LARGE: { en: "the file is larger than this checker reads (5 MB)", id: "berkas lebih besar dari batas pemeriksa ini (5 MB)" },
+  BAD_FORMAT: { en: "this is not a Reeve receipt export (wrong format id)", id: "ini bukan ekspor struk Reeve (id format salah)" },
+  UNSUPPORTED_VERSION: { en: "this export version is not supported (this checker reads version 1)", id: "versi ekspor ini tidak didukung (pemeriksa ini membaca versi 1)" },
+  UNSUPPORTED_DEPARTMENT: { en: "unknown department (this checker reads: marketing)", id: "departemen tidak dikenal (pemeriksa ini membaca: marketing)" },
+  BAD_SHAPE: { en: "a field is missing or has the wrong type", id: "ada kolom yang hilang atau salah tipe" },
+  UNKNOWN_FIELD: { en: "an extra field that the format does not allow", id: "ada kolom tambahan yang tidak diizinkan format" },
+  FREE_TEXT_PRESENT: { en: "free text is present, but an export holds hashes only", id: "ada teks bebas, padahal ekspor hanya berisi hash" },
+  BAD_HASH_FORMAT: { en: "a hash is not 64 lowercase hex characters", id: "sebuah hash bukan 64 karakter hex huruf kecil" },
+  EMPTY_EXPORT: { en: "the export holds no receipts", id: "ekspor tidak berisi struk" },
+  SEQUENCE: { en: "the receipt number is out of order (a receipt was removed, added or moved)", id: "nomor struk tidak berurutan (struk dihapus, ditambah atau dipindah)" },
+  PREV_HASH: { en: "it does not link to the receipt before it", id: "tidak tersambung ke struk sebelumnya" },
+  CONTENT_HASH: { en: "its content does not match its hash, so it was edited after export", id: "isinya tidak cocok dengan hash-nya, jadi diubah setelah ekspor" },
+  CONTRACT_MISMATCH: { en: "it names a different contract than the file header", id: "menyebut kontrak yang berbeda dari kepala berkas" },
+  TIME_ORDER: { en: "its time is earlier than the receipt before it", id: "waktunya lebih awal dari struk sebelumnya" },
+  UNKNOWN_OUTCOME: { en: "the outcome is not one this checker knows", id: "hasilnya tidak dikenal pemeriksa ini" },
+  CHECK_OUTCOME_MISMATCH: { en: "the content check and the outcome disagree (a failed check cannot lead to an action)", id: "hasil pemeriksaan isi dan hasil akhir tidak cocok (pemeriksaan gagal tidak boleh berujung tindakan)" },
+  APPROVAL_MISSING: { en: "an action that ran has no owner approval", id: "tindakan yang dijalankan tidak punya persetujuan pemilik" },
+  APPROVAL_UNEXPECTED: { en: "an approval is attached where none is allowed", id: "ada persetujuan di tempat yang tidak boleh punya" },
+  APPROVAL_DECISION: { en: "the approval decision does not fit the outcome", id: "keputusan persetujuan tidak cocok dengan hasilnya" },
+  APPROVAL_METHOD: { en: "the approval method is not a known label", id: "metode persetujuan bukan label yang dikenal" },
+  BINDING_MISSING: { en: "the approval is not bound to one exact action", id: "persetujuan tidak terikat ke satu tindakan yang tepat" },
+  BINDING_MISMATCH: { en: "the approval binding names a different tool, key, contract or draft than the receipt", id: "ikatan persetujuan menyebut alat, kunci, kontrak atau draf yang berbeda dari struk" },
+  BINDING_WINDOW: { en: "the approval lifetime is invalid or longer than 24 hours", id: "masa berlaku persetujuan tidak sah atau lebih dari 24 jam" },
+  KEY_REPLAYED: { en: "the same action key is closed twice, so one action ran twice", id: "kunci tindakan yang sama ditutup dua kali, jadi satu tindakan berjalan dua kali" },
+  COUNT_MISMATCH: { en: "the receipt count in the header does not match the receipts", id: "jumlah struk di kepala berkas tidak cocok dengan isinya" },
+  HEAD_MISMATCH: { en: "the head hash in the header is not the hash of the last receipt", id: "hash kepala di kepala berkas bukan hash struk terakhir" },
+  EXPECTED_HEAD_MISMATCH: { en: "the head hash differs from the one you expected, so the file is shorter, longer or replaced", id: "hash kepala berbeda dari yang Anda harapkan, jadi berkas lebih pendek, lebih panjang atau diganti" },
+  EXPECTED_CONTRACT_MISMATCH: { en: "the contract hash differs from the one you expected", id: "hash kontrak berbeda dari yang Anda harapkan" },
+};
+
+/** Checks that exist to stop a crash or a misread. They cannot be switched off, even in a weakened test run. */
+const ALWAYS_ON_CODES               = ["NOT_JSON", "FILE_TOO_LARGE", "BAD_SHAPE"];
+
+                                
+                                                                                                    
+                       
+                                                                    
+                                
+                                                                                                     
+                         
+ 
+
+                           
+           
+                 
+                  
+                     
+                        
+                    
+                        
+                                   
+             
+             
+ 
+
+                             
+            
+                   
+                                                                                    
+                          
+                       
+             
+             
+ 
+
+                                                 
+
+// ---------------------------------------------------------------------------------------------
+// Shape checks
+// ---------------------------------------------------------------------------------------------
+
+                                   
+                   
+                   
+                
+ 
+
+const isObj = (v         )           => typeof v === "object" && v !== null && !Array.isArray(v);
+const HEX64 = /^[0-9a-f]{64}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const FREE_TEXT_PATHS = ["action.detail", "usage.fallback"];
+const MAX_LABEL = 120;
+
+const ENVELOPE_KEYS = ["format", "version", "department", "contract_hash", "receipt_count", "head_hash", "receipts"];
+const RECEIPT_KEYS = ["seq", "prev_hash", "idempotency_key", "business_id", "week_start", "slot_id", "input_hash", "contract_hash", "artifact_hash", "writer", "check", "approval", "action", "usage", "at", "receipt_hash"];
+const CHECK_KEYS = ["passed", "rules_run", "issue_rules"];
+const ACTION_KEYS = ["tool", "status", "detail_hash"];
+const USAGE_KEYS = ["calls", "input_tokens", "output_tokens", "cost_idr", "fallback_hash"];
+const APPROVAL_KEYS = ["decision", "artifact_hash", "contract_hash", "method", "approver_role", "at"];
+const BINDING_KEYS = ["tool", "args_hash", "idempotency_key", "contract_hash", "issued_at", "expires_at", "action_hash"];
+
+function keyProblem(o     , allowed          , optional          , path        )                 {
+  const at = (k        ) => (path ? `${path}.${k}` : k);
+  const extras = Object.keys(o).filter((k) => !allowed.includes(k) && !optional.includes(k));
+  // Free text is named first, even when the hash that should replace it is also gone.
+  const free = extras.find((k) => FREE_TEXT_PATHS.includes(at(k)));
+  if (free !== undefined) return { code: "FREE_TEXT_PRESENT", field: at(free) };
+  for (const k of allowed) if (!(k in o)) return { code: "BAD_SHAPE", field: at(k) };
+  return extras.length > 0 ? { code: "UNKNOWN_FIELD", field: at(extras[0]          ) } : null;
+}
+
+function hexProblem(o     , k        , path        , nullable = false)                 {
+  const v = o[k];
+  const field = path ? `${path}.${k}` : k;
+  if (nullable && v === null) return null;
+  if (typeof v !== "string") return { code: "BAD_SHAPE", field };
+  return HEX64.test(v) ? null : { code: "BAD_HASH_FORMAT", field };
+}
+
+function labelProblem(o     , k        , path        )                 {
+  const v = o[k];
+  return typeof v === "string" && v.length > 0 && v.length <= MAX_LABEL ? null : { code: "BAD_SHAPE", field: path ? `${path}.${k}` : k };
+}
+
+function timeProblem(o     , k        , path        )                 {
+  const v = o[k];
+  return typeof v === "string" && ISO_TIME.test(v) && Number.isFinite(Date.parse(v)) ? null : { code: "BAD_SHAPE", field: path ? `${path}.${k}` : k };
+}
+
+function countProblem(o     , k        , path        , min        )                 {
+  const v = o[k];
+  return typeof v === "number" && Number.isFinite(v) && v >= min && Number.isInteger(v) ? null : { code: "BAD_SHAPE", field: path ? `${path}.${k}` : k };
+}
+
+function firstProblem(list                       )                 {
+  for (const p of list) if (p) return p;
+  return null;
+}
+
+function receiptShapeProblem(r         )                 {
+  if (!isObj(r)) return { code: "BAD_SHAPE", field: "receipt" };
+  const top = keyProblem(r, RECEIPT_KEYS, [], "");
+  if (top) return top;
+  const { check, approval, action, usage } = r;
+  if (!isObj(check)) return { code: "BAD_SHAPE", field: "check" };
+  if (!isObj(action)) return { code: "BAD_SHAPE", field: "action" };
+  if (!isObj(usage)) return { code: "BAD_SHAPE", field: "usage" };
+  if (approval !== null && !isObj(approval)) return { code: "BAD_SHAPE", field: "approval" };
+  const nested =
+    keyProblem(check, CHECK_KEYS, [], "check") ||
+    keyProblem(action, ACTION_KEYS, [], "action") ||
+    keyProblem(usage, USAGE_KEYS, [], "usage") ||
+    (approval ? keyProblem(approval, APPROVAL_KEYS, ["action"], "approval") : null);
+  if (nested) return nested;
+  const binding = approval ? approval.action : undefined;
+  if (binding !== undefined && !isObj(binding)) return { code: "BAD_SHAPE", field: "approval.action" };
+  const bindingKeys = isObj(binding) ? keyProblem(binding, BINDING_KEYS, [], "approval.action") : null;
+  if (bindingKeys) return bindingKeys;
+  return firstProblem([
+    countProblem(r, "seq", "", 1),
+    labelProblem(r, "business_id", ""),
+    labelProblem(r, "week_start", ""),
+    labelProblem(r, "slot_id", ""),
+    labelProblem(r, "writer", ""),
+    timeProblem(r, "at", ""),
+    typeof check.passed === "boolean" ? null : { code: "BAD_SHAPE", field: "check.passed" },
+    countProblem(check, "rules_run", "check", 0),
+    Array.isArray(check.issue_rules) && check.issue_rules.every((x) => typeof x === "string" && x.length > 0 && x.length <= 64) ? null : { code: "BAD_SHAPE", field: "check.issue_rules" },
+    labelProblem(action, "tool", "action"),
+    labelProblem(action, "status", "action"),
+    countProblem(usage, "calls", "usage", 0),
+    countProblem(usage, "input_tokens", "usage", 0),
+    countProblem(usage, "output_tokens", "usage", 0),
+    typeof usage.cost_idr === "number" && Number.isFinite(usage.cost_idr) && usage.cost_idr >= 0 ? null : { code: "BAD_SHAPE", field: "usage.cost_idr" },
+    hexProblem(r, "prev_hash", ""),
+    hexProblem(r, "idempotency_key", ""),
+    hexProblem(r, "input_hash", ""),
+    hexProblem(r, "contract_hash", ""),
+    hexProblem(r, "artifact_hash", ""),
+    hexProblem(r, "receipt_hash", ""),
+    hexProblem(action, "detail_hash", "action"),
+    hexProblem(usage, "fallback_hash", "usage", true),
+    approval
+      ? firstProblem([
+          labelProblem(approval, "decision", "approval"),
+          labelProblem(approval, "method", "approval"),
+          labelProblem(approval, "approver_role", "approval"),
+          timeProblem(approval, "at", "approval"),
+          hexProblem(approval, "artifact_hash", "approval"),
+          hexProblem(approval, "contract_hash", "approval"),
+        ])
+      : null,
+    isObj(binding)
+      ? firstProblem([
+          labelProblem(binding, "tool", "approval.action"),
+          timeProblem(binding, "issued_at", "approval.action"),
+          timeProblem(binding, "expires_at", "approval.action"),
+          hexProblem(binding, "args_hash", "approval.action"),
+          hexProblem(binding, "idempotency_key", "approval.action"),
+          hexProblem(binding, "contract_hash", "approval.action"),
+          hexProblem(binding, "action_hash", "approval.action"),
+        ])
+      : null,
+  ]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The verifier
+// ---------------------------------------------------------------------------------------------
+
+function approvalProblem(r     , status        )                 {
+  const approval = r.approval              ;
+  const needsApproval = APPROVED_STATUSES.includes(status);
+  if (status === "held_check_failed") return approval ? { code: "APPROVAL_UNEXPECTED", field: "approval" } : null;
+  if (!approval) return { code: "APPROVAL_MISSING", field: "approval" };
+  if (!APPROVAL_METHODS.includes(approval.method          )) return { code: "APPROVAL_METHOD", field: "approval.method" };
+  if (status === "owner_rejected") {
+    if (approval.decision !== "reject") return { code: "APPROVAL_DECISION", field: "approval.decision" };
+    return approval.action !== undefined ? { code: "APPROVAL_UNEXPECTED", field: "approval.action" } : null;
+  }
+  if (!needsApproval) return null;
+  if (approval.decision !== "approve") return { code: "APPROVAL_DECISION", field: "approval.decision" };
+  if (approval.artifact_hash !== r.artifact_hash) return { code: "BINDING_MISMATCH", field: "approval.artifact_hash" };
+  if (approval.contract_hash !== r.contract_hash) return { code: "BINDING_MISMATCH", field: "approval.contract_hash" };
+  const b = approval.action                   ;
+  if (!b) return { code: "BINDING_MISSING", field: "approval.action" };
+  const action = r.action       ;
+  if (b.tool !== action.tool) return { code: "BINDING_MISMATCH", field: "approval.action.tool" };
+  if (b.idempotency_key !== r.idempotency_key) return { code: "BINDING_MISMATCH", field: "approval.action.idempotency_key" };
+  if (b.contract_hash !== r.contract_hash) return { code: "BINDING_MISMATCH", field: "approval.action.contract_hash" };
+  const issued = Date.parse(b.issued_at          );
+  const expires = Date.parse(b.expires_at          );
+  if (!(expires > issued) || expires - issued > MAX_BINDING_WINDOW_MS) return { code: "BINDING_WINDOW", field: "approval.action.expires_at" };
+  return null;
+}
+
+/** Fill the {n} and field parts of a message. */
+function describe(code            , position               , field               )                             {
+  const m = VERIFY_MESSAGES[code];
+  const where = field ? ` (${field})` : "";
+  return {
+    en: `${position === null ? "File" : `Receipt ${position}`}: ${m.en}${where}.`,
+    id: `${position === null ? "Berkas" : `Struk ${position}`}: ${m.id}${where}.`,
+  };
+}
+
+function verifyReceiptExport(input        , opts                = {})               {
+  const off = new Set            ((opts.disable ?? []).filter((c) => !ALWAYS_ON_CODES.includes(c)));
+  const on = (c            )          => !off.has(c);
+  const fail = (code            , position               , field                = null)             => ({ ok: false, code, position, field, ...describe(code, position, field) });
+
+  if (typeof input !== "string" || input.length > MAX_EXPORT_CHARS) return fail("FILE_TOO_LARGE", null);
+  let doc         ;
+  try {
+    doc = JSON.parse(input.charCodeAt(0) === 0xfeff ? input.slice(1) : input);
+  } catch {
+    return fail("NOT_JSON", null);
+  }
+  if (!isObj(doc)) return fail("BAD_SHAPE", null, "file");
+
+  // The file as a whole.
+  if (on("BAD_FORMAT") && doc.format !== RECEIPT_EXPORT_FORMAT) return fail("BAD_FORMAT", null, "format");
+  if (on("UNSUPPORTED_VERSION") && doc.version !== RECEIPT_EXPORT_VERSION) return fail("UNSUPPORTED_VERSION", null, "version");
+  if (on("UNSUPPORTED_DEPARTMENT") && !SUPPORTED_DEPARTMENTS.includes(doc.department          )) return fail("UNSUPPORTED_DEPARTMENT", null, "department");
+  const envelope = keyProblem(doc, ENVELOPE_KEYS, [], "");
+  if (envelope && (envelope.code === "BAD_SHAPE" || on(envelope.code))) return fail(envelope.code, null, envelope.field);
+  if (!Array.isArray(doc.receipts)) return fail("BAD_SHAPE", null, "receipts");
+  const head = hexProblem(doc, "contract_hash", "") || hexProblem(doc, "head_hash", "");
+  if (head && (head.code === "BAD_SHAPE" || on(head.code))) return fail(head.code, null, head.field);
+  if (countProblem(doc, "receipt_count", "", 0)) return fail("BAD_SHAPE", null, "receipt_count");
+  if (on("EMPTY_EXPORT") && doc.receipts.length === 0) return fail("EMPTY_EXPORT", null, "receipts");
+
+  const headerContract = doc.contract_hash          ;
+  const receipts = doc.receipts             ;
+  const outcomes                         = {};
+  const closedKeys = new Set        ();
+  let prev = GENESIS_HASH;
+  let prevAt = Number.NEGATIVE_INFINITY;
+
+  for (let i = 0; i < receipts.length; i++) {
+    const pos = i + 1;
+    const shape = receiptShapeProblem(receipts[i]);
+    if (shape && (shape.code === "BAD_SHAPE" || on(shape.code))) return fail(shape.code, pos, shape.field);
+    const r = receipts[i]       ;
+    const status = (r.action       ).status          ;
+    const at = Date.parse(r.at          );
+
+    if (on("SEQUENCE") && r.seq !== pos) return fail("SEQUENCE", pos, "seq");
+    if (on("PREV_HASH") && r.prev_hash !== prev) return fail("PREV_HASH", pos, "prev_hash");
+    if (on("CONTENT_HASH")) {
+      const { receipt_hash, ...body } = r;
+      if (receiptHashOf(body) !== receipt_hash) return fail("CONTENT_HASH", pos, "receipt_hash");
+    }
+    if (on("CONTRACT_MISMATCH") && r.contract_hash !== headerContract) return fail("CONTRACT_MISMATCH", pos, "contract_hash");
+    if (on("TIME_ORDER") && at < prevAt) return fail("TIME_ORDER", pos, "at");
+    if (on("UNKNOWN_OUTCOME") && !KNOWN_OUTCOMES.includes(status)) return fail("UNKNOWN_OUTCOME", pos, "action.status");
+    if (on("CHECK_OUTCOME_MISMATCH") && (status === "held_check_failed") !== ((r.check       ).passed === false)) return fail("CHECK_OUTCOME_MISMATCH", pos, "check.passed");
+    const ap = approvalProblem(r, status);
+    if (ap && on(ap.code)) return fail(ap.code, pos, ap.field);
+    if (on("KEY_REPLAYED") && !REFUSED_STATUSES.includes(status)) {
+      const key = r.idempotency_key          ;
+      if (closedKeys.has(key)) return fail("KEY_REPLAYED", pos, "idempotency_key");
+      closedKeys.add(key);
+    }
+
+    outcomes[status] = (outcomes[status] ?? 0) + 1;
+    prev = r.receipt_hash          ;
+    prevAt = at;
+  }
+
+  if (on("COUNT_MISMATCH") && doc.receipt_count !== receipts.length) return fail("COUNT_MISMATCH", null, "receipt_count");
+  if (on("HEAD_MISMATCH") && doc.head_hash !== prev) return fail("HEAD_MISMATCH", null, "head_hash");
+  if (opts.expect_head !== undefined && on("EXPECTED_HEAD_MISMATCH") && opts.expect_head.trim().toLowerCase() !== prev) return fail("EXPECTED_HEAD_MISMATCH", null, "head_hash");
+  if (opts.expect_contract_hash !== undefined && on("EXPECTED_CONTRACT_MISMATCH") && opts.expect_contract_hash.trim().toLowerCase() !== headerContract) return fail("EXPECTED_CONTRACT_MISMATCH", null, "contract_hash");
+
+  const n = receipts.length;
+  return {
+    ok: true,
+    format: RECEIPT_EXPORT_FORMAT,
+    version: RECEIPT_EXPORT_VERSION,
+    department: doc.department          ,
+    contract_hash: headerContract,
+    head_hash: prev,
+    receipt_count: n,
+    outcomes,
+    en: `OK: ${n} receipt${n === 1 ? "" : "s"} form an unbroken chain, so the file was not edited after export. This does not prove the business facts are true.`,
+    id: `OK: ${n} struk membentuk rantai yang utuh, jadi berkas tidak diubah setelah diekspor. Ini tidak membuktikan fakta bisnisnya benar.`,
+  };
+}
+
+/* core:end */
+</script>
+<script>
+(function () {
+  "use strict";
+  var T = {
+    en: {
+      title: "Reeve receipt checker",
+      sub: "Check an exported receipt file on this device. Nothing is uploaded: this page has no network access.",
+      drop: "Drop the export file here, or click to choose it",
+      paste: "...or paste the file text here",
+      head: "Head hash you were given elsewhere (optional)",
+      contract: "Contract hash you were given elsewhere (optional)",
+      go: "Check",
+      ok: "OK: no break found",
+      bad: "BROKEN",
+      code: "Reason code",
+      where: "Receipt",
+      field: "Field",
+      file: "whole file",
+      count: "Receipts",
+      headOut: "Head hash",
+      contractOut: "Contract hash",
+      outcomes: "Outcomes",
+      tipHead: "Tip: this file is only compared with itself. Compare the head hash above with one published or sent to you separately, or type it in the box.",
+      provesH: "What a pass proves",
+      proves: ["The receipts are in order, none was removed, added, reordered or edited after the file was exported.", "Every approved write carries its action binding (tool, key, window)."],
+      notH: "What a pass does not prove",
+      not: ["That the business facts behind the receipts are true.", "That a real person approved: the approval method is a stub in this version.", "That the file is the latest one, unless you checked the head hash against one you got separately."],
+      reading: "Reading the file..."
+    },
+    id: {
+      title: "Pemeriksa struk Reeve",
+      sub: "Periksa berkas struk hasil ekspor di perangkat ini. Tidak ada yang diunggah: halaman ini tidak punya akses jaringan.",
+      drop: "Letakkan berkas ekspor di sini, atau klik untuk memilih",
+      paste: "...atau tempel isi berkas di sini",
+      head: "Hash kepala yang Anda terima dari tempat lain (opsional)",
+      contract: "Hash kontrak yang Anda terima dari tempat lain (opsional)",
+      go: "Periksa",
+      ok: "OK: tidak ada yang putus",
+      bad: "PUTUS",
+      code: "Kode alasan",
+      where: "Struk",
+      field: "Kolom",
+      file: "seluruh berkas",
+      count: "Jumlah struk",
+      headOut: "Hash kepala",
+      contractOut: "Hash kontrak",
+      outcomes: "Hasil tindakan",
+      tipHead: "Catatan: berkas ini hanya dibandingkan dengan dirinya sendiri. Bandingkan hash kepala di atas dengan yang diumumkan atau dikirim terpisah, atau ketik di kotak.",
+      provesH: "Yang dibuktikan jika lolos",
+      proves: ["Struk berurutan, tidak ada yang dihapus, ditambah, ditukar urutan, atau diubah setelah berkas diekspor.", "Setiap penulisan yang disetujui memuat ikatan tindakannya (alat, kunci, jangka waktu)."],
+      notH: "Yang tidak dibuktikan jika lolos",
+      not: ["Bahwa fakta usaha di balik struk itu benar.", "Bahwa ada orang sungguhan yang menyetujui: metode persetujuan masih tiruan di versi ini.", "Bahwa berkas ini yang terbaru, kecuali hash kepala dicocokkan dengan yang Anda terima terpisah."],
+      reading: "Membaca berkas..."
+    }
+  };
+  var lang = /^id\b/i.test((navigator.language || "en")) ? "id" : "en";
+  var last = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function fill(list, items) {
+    list.textContent = "";
+    items.forEach(function (s) { var li = document.createElement("li"); li.textContent = s; list.appendChild(li); });
+  }
+  function row(dl, k, v) {
+    var dt = document.createElement("dt"); dt.textContent = k;
+    var dd = document.createElement("dd"); dd.textContent = v;
+    dl.appendChild(dt); dl.appendChild(dd);
+  }
+  function renderStatic() {
+    var t = T[lang];
+    document.documentElement.lang = lang;
+    $("t-title").textContent = t.title; $("t-sub").textContent = t.sub; $("drop-text").textContent = t.drop;
+    $("pasted").setAttribute("aria-label", t.paste); $("pasted").placeholder = t.paste;
+    $("l-head").textContent = t.head; $("l-contract").textContent = t.contract; $("go").textContent = t.go;
+    $("t-proves").textContent = t.provesH; $("t-not").textContent = t.notH;
+    fill($("l-proves"), t.proves); fill($("l-not"), t.not);
+    $("lang-en").setAttribute("aria-pressed", String(lang === "en")); $("lang-id").setAttribute("aria-pressed", String(lang === "id"));
+  }
+  function renderResult() {
+    var t = T[lang], v = last, out = $("out");
+    if (!v) { out.hidden = true; return; }
+    out.hidden = false;
+    out.className = v.ok ? "ok" : "bad";
+    $("verdict").textContent = v.ok ? t.ok : t.bad;
+    $("msg").textContent = v[lang];
+    var dl = $("facts"); dl.textContent = "";
+    if (v.ok) {
+      row(dl, t.count, String(v.receipt_count));
+      row(dl, t.headOut, v.head_hash);
+      row(dl, t.contractOut, v.contract_hash);
+      row(dl, t.outcomes, Object.keys(v.outcomes).map(function (k) { return k + " x" + v.outcomes[k]; }).join(", "));
+    } else {
+      row(dl, t.code, v.code);
+      row(dl, t.where, v.position === null ? t.file : String(v.position));
+      if (v.field) row(dl, t.field, v.field);
+    }
+    var tip = $("tip");
+    tip.hidden = !(v.ok && !$("exp-head").value.trim());
+    tip.textContent = t.tipHead;
+  }
+  function check(text) {
+    var o = {}, h = $("exp-head").value.trim(), c = $("exp-contract").value.trim();
+    if (h) o.expect_head = h;
+    if (c) o.expect_contract_hash = c;
+    try { last = verifyReceiptExport(text, o); }
+    catch (e) { last = { ok: false, code: "BAD_SHAPE", position: null, field: "", en: "The checker could not read this file.", id: "Pemeriksa tidak bisa membaca berkas ini." }; }
+    renderResult();
+  }
+  function readFile(f) {
+    if (!f) return;
+    $("msg").textContent = T[lang].reading;
+    var r = new FileReader();
+    r.onload = function () { $("pasted").value = ""; check(String(r.result)); };
+    r.onerror = function () { check(""); };
+    r.readAsText(f);
+  }
+  var drop = $("drop"), pick = $("pick");
+  drop.addEventListener("click", function () { pick.click(); });
+  drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick.click(); } });
+  pick.addEventListener("change", function () { readFile(pick.files && pick.files[0]); });
+  ["dragenter", "dragover"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+  ["dragleave", "drop"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+  drop.addEventListener("drop", function (e) { var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; readFile(f); });
+  $("go").addEventListener("click", function () { check($("pasted").value); });
+  $("lang-en").addEventListener("click", function () { lang = "en"; renderStatic(); renderResult(); });
+  $("lang-id").addEventListener("click", function () { lang = "id"; renderStatic(); renderResult(); });
+  renderStatic(); renderResult();
+  window.__reeveCheck = check;
+})();
+</script>
+</body>
+</html>
