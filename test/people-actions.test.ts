@@ -1,3 +1,4 @@
+import { CostGate } from '../src/departments/cost-gate';
 import { describe, expect, it } from 'vitest';
 import { validateDepartmentContract } from '../src/departments/contract';
 import { PeopleActions } from '../src/departments/people/actions';
@@ -45,4 +46,14 @@ describe('people demo guardrails', () => {
     expect(await actions.run(req, approval, now)).toMatchObject({ status: 'refused', code: 'REPLAY_AFTER_SUCCESS' });
     expect(actions.log).toHaveLength(1);
   });
+  it('refuses an estimate over the owner-set budget before the local action', async () => {
+    const gate = new CostGate({ owner: 'owner', department: 'people', task: 'demo', cap_per_run_idr: 2, max_calls_per_run: 4 });
+    const actions = new PeopleActions(undefined, gate);
+    const req = { tool: publishScheduleDefinition.name, args: { schedule: [] }, idempotency_key: 'cost-1' };
+    const approval = actions.guard.grant(peopleContract, req, 'approve', now);
+    expect(await actions.run(req, approval, now, peopleToolDefinitions, { idr: 3, provider: 'local', model: 'test' })).toMatchObject({ status: 'refused', code: 'CAP_EXCEEDED' });
+    expect(actions.log).toHaveLength(0);
+    expect(gate.spentIdr).toBe(0);
+  });
+
 });
