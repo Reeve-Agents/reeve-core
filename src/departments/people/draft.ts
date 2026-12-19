@@ -8,7 +8,7 @@ export interface Person {
 export interface Shift { person: string; day: number; start: number; end: number }
 export interface Attendance { person: string; day: number; hours: number }
 export interface Policy { maxShift: number; minHourly: number; overtimeAfter: number; overtimeMultiplier: number }
-export interface PayDraft { person: string; hours: number; regular: number; overtime: number; total: number }
+export interface PayDraft { person: string; hours: number; regular: number; overtime: number; total: number; belowMinimum: boolean }
 
 /** Limits are owner-set demo parameters, subject to legal review. */
 export interface ScheduleLimits { maxDailyHours: number; maxWeeklyHours: number; minRestHours: number }
@@ -47,14 +47,20 @@ export function buildSchedule(people: readonly Person[], openings: readonly Omit
   return { shifts, uncovered };
 }
 
-/** Overtime is calculated per attendance row; the rule is a demo parameter, not legal advice. */
+/** Rates, overtime and minimum are owner-set parameters; legal review pending. */
 export function makePayDraft(people: readonly Person[], attendance: readonly Attendance[], policy: Policy): PayDraft[] {
+  if (![policy.minHourly, policy.overtimeAfter, policy.overtimeMultiplier].every(Number.isFinite) || policy.minHourly < 0 || policy.overtimeAfter <= 0 || policy.overtimeMultiplier < 1) throw new Error('INVALID_PAY_POLICY');
+  if (new Set(people.map(p => p.key)).size !== people.length || people.some(p => !p.key.trim() || !Number.isFinite(p.hourlyRate) || p.hourlyRate < 0)) throw new Error('INVALID_PAY_PERSON');
+  if (attendance.some(a => !people.some(p => p.key === a.person) || !Number.isInteger(a.day) || a.day < 0 || a.day > 6 || !Number.isFinite(a.hours) || a.hours < 0 || a.hours > 24)) throw new Error('INVALID_ATTENDANCE');
   return people.map((p) => {
-    const rows = attendance.filter((a) => a.person === p.key);
-    const hours = rows.reduce((n, a) => n + a.hours, 0);
-    const regular = rows.reduce((n, a) => n + Math.min(a.hours, policy.overtimeAfter) * p.hourlyRate, 0);
-    const overtime = rows.reduce((n, a) => n + Math.max(0, a.hours - policy.overtimeAfter) * p.hourlyRate * policy.overtimeMultiplier, 0);
-    return { person: p.key, hours, regular, overtime, total: regular + overtime };
+    const daily = new Map<number, number>();
+    for (const row of attendance.filter(a => a.person === p.key)) daily.set(row.day, (daily.get(row.day) ?? 0) + row.hours);
+    if ([...daily.values()].some(hours => hours > 24)) throw new Error('INVALID_ATTENDANCE');
+    const values = [...daily.values()];
+    const hours = values.reduce((n, h) => n + h, 0);
+    const regular = values.reduce((n, h) => n + Math.min(h, policy.overtimeAfter) * p.hourlyRate, 0);
+    const overtime = values.reduce((n, h) => n + Math.max(0, h - policy.overtimeAfter) * p.hourlyRate * policy.overtimeMultiplier, 0);
+    return { person: p.key, hours, regular, overtime, total: regular + overtime, belowMinimum: p.hourlyRate < policy.minHourly };
   });
 }
 

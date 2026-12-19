@@ -21,4 +21,13 @@ describe('people draft', () => {
     expect(pay[0]?.overtime).toBe(30);
     expect(checkDraft(people, [], attendance, [{ ...pay[0]!, overtime: 0 }], policy)).toContain('missing_overtime');
   });
+  it('aggregates split attendance before overtime and flags the owner minimum', () => {
+    const result = makePayDraft(people, [{ person: 'staff-a', day: 1, hours: 5 }, { person: 'staff-a', day: 1, hours: 5 }], { ...policy, minHourly: 25 });
+    expect(result[0]).toMatchObject({ hours: 10, regular: 160, overtime: 60, total: 220, belowMinimum: true });
+  });
+  it('rejects unknown attendance and invalid rates', () => {
+    expect(() => makePayDraft(people, [{ person: 'unknown', day: 0, hours: 1 }], policy)).toThrow('INVALID_ATTENDANCE');
+    expect(() => makePayDraft(people, [], { ...policy, overtimeMultiplier: NaN })).toThrow('INVALID_PAY_POLICY');
+  });
+
 });
