@@ -1,5 +1,5 @@
 import { CostGate, type CostEstimate } from '../cost-gate';
-import { ActionGuard, bindingOf, type ActionApproval, type ActionRequest } from '../action-approval';
+import { ActionGuard, bindingOf, type ActionApproval, type ActionRequest, type GuardOptions } from '../action-approval';
 import { contractHash } from '../contract';
 import { hashOf } from '../hash';
 import { ReceiptStore, type ApprovalRecord, type Outcome, type Receipt } from '../marketing/receipts';
@@ -11,12 +11,13 @@ import { checkDraft, checkScheduleLimits, makePayDraft, type Attendance, type Pa
 export interface PeopleDraftInput { people: Person[]; shifts: Shift[]; attendance: Attendance[]; pay: PayDraft[]; policy: Policy; limits?: ScheduleLimits; previous?: Shift[] }
 export interface PeopleCheck { passed: boolean; rules_run: number; issue_rules: string[] }
 /** Six draft rules, plus three cross-week rules when limits are supplied. A checker error fails closed. */
-export function checkPeopleDraft(draft: PeopleDraftInput): PeopleCheck {
+export function checkPeopleDraft(draft: PeopleDraftInput, skipRules: readonly string[] = []): PeopleCheck {
   try {
     makePayDraft(draft.people, draft.attendance, draft.policy); // throws on unknown people or invalid attendance, so the check fails closed
     const found: string[] = checkDraft(draft.people, draft.shifts, draft.attendance, draft.pay, draft.policy);
     if (draft.limits) found.push(...checkScheduleLimits(draft.shifts, draft.previous ?? [], draft.limits));
-    return { passed: found.length === 0, rules_run: draft.limits ? 9 : 6, issue_rules: [...new Set(found)].sort() };
+    const issues = [...new Set(found)].filter(rule => !skipRules.includes(rule)).sort();
+    return { passed: issues.length === 0, rules_run: draft.limits ? 9 : 6, issue_rules: issues };
   } catch {
     return { passed: false, rules_run: 0, issue_rules: ['checker_error'] };
   }
@@ -26,6 +27,8 @@ function argsOf(tool: string, draft: PeopleDraftInput): unknown {
 }
 
 interface Ticket { req: ActionRequest; bound: ActionApproval; approval: ApprovalRecord; week: string; slot: string; check: PeopleCheck; input_hash: string }
+/** Test only: weaken a part on purpose, to show that the planted-defect audit then reports survivors. */
+export interface PeopleActionsOptions { guard?: GuardOptions; skipRules?: readonly string[] }
 export type PrepareResult = { ok: true; ticket: string } | { ok: false; code: 'CHECK_FAILED'; issues: string[]; receipt: Receipt } | { ok: false; code: string };
 /** In-memory demo only. No network, real passkey, or payment connector. */
 export class PeopleActions {
@@ -33,9 +36,9 @@ export class PeopleActions {
   readonly store: ReceiptStore;
   private readonly guard: ActionGuard;
   private readonly tickets = new Map<string, Ticket>();
-  constructor(readonly gate: CostGate = new CostGate({ owner: 'owner', department: 'people', task: 'demo', cap_per_run_idr: 0, max_calls_per_run: 100 }), store: ReceiptStore = new ReceiptStore()) {
+  constructor(readonly gate: CostGate = new CostGate({ owner: 'owner', department: 'people', task: 'demo', cap_per_run_idr: 0, max_calls_per_run: 100 }), store: ReceiptStore = new ReceiptStore(), private readonly options: PeopleActionsOptions = {}) {
     this.store = store;
-    this.guard = ActionGuard.fromReceipts(store.receipts);
+    this.guard = ActionGuard.fromReceipts(store.receipts, options.guard);
   }
   /** The owner's decision is a demo stub, not a passkey or identity proof. */
   prepare(tool: string, week: string, slot: string, draft: PeopleDraftInput, now: string, estimate: CostEstimate = { idr: 0, provider: 'local', model: 'deterministic' }): PrepareResult {
@@ -45,7 +48,7 @@ export class PeopleActions {
     const artifact = hashOf(args);
     const input_hash = hashOf({ ...draft, limits: draft.limits ?? null, previous: draft.previous ?? [] });
     // The checker runs before any grant. A failing draft is held with no approval and cannot be approved later.
-    const check = checkPeopleDraft(draft);
+    const check = checkPeopleDraft(draft, this.options.skipRules);
     if (!check.passed) {
       const key = hashOf({ tool, week_start: week, slot_id: slot, contract_hash: contractHash(peopleContract), artifact_hash: artifact, held: true });
       const receipt = this.store.byKey(key) ?? this.store.append({ idempotency_key: key, business_id: 'synthetic', week_start: week, slot_id: slot, input_hash, contract_hash: contractHash(peopleContract), artifact_hash: artifact, writer: 'deterministic', check, approval: null, action: { tool, status: 'held_check_failed', detail: 'the checker failed; held for the owner, not approvable' }, usage: { calls: 0, input_tokens: 0, output_tokens: 0, cost_idr: 0, fallback: null }, at: now });
