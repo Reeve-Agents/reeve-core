@@ -85,7 +85,7 @@ export function checkDraft(people: readonly Person[], shifts: readonly Shift[], 
     if (p.hourlyRate < policy.minHourly) problems.add('below_minimum');
     if (assigned.some((s) => p.leave.includes(s.day))) problems.add('on_leave');
     if (assigned.some((s, i) => assigned.slice(i + 1).some((t) => s.day === t.day && s.start < t.end && t.start < s.end))) problems.add('double_booking');
-    const expected = makePayDraft([p], attendance, policy)[0];
+    const expected = makePayDraft([p], attendance.filter((v) => v.person === p.key), policy)[0];
     const actual = pay.find((v) => v.person === p.key);
     if (expected && expected.overtime > 0 && (!actual || actual.overtime < expected.overtime || actual.total < expected.total)) problems.add('missing_overtime');
   }

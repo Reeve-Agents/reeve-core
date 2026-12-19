@@ -37,5 +37,12 @@ describe('people draft', () => {
     expect(buildSchedule(people, [{ day: 1, start: 8, end: 16 }], limits, prior).uncovered).toEqual([0]);
     expect(() => buildSchedule(people, [], limits, [{ ...prior[0]!, day: -8 }])).toThrow('INVALID_PREVIOUS_SHIFT');
   });
-
+  it('checks each person against that person only when several people have attendance', () => {
+    const two: Person[] = [people[0]!, { key: 'staff-b', available: [0], leave: [], hourlyRate: 20 }];
+    const attendance = [{ person: 'staff-a', day: 1, hours: 9 }, { person: 'staff-b', day: 1, hours: 9 }];
+    const pay = makePayDraft(two, attendance, policy);
+    expect(checkDraft(two, [], attendance, pay, policy)).toEqual([]);
+    pay[1]!.overtime = 0;
+    expect(checkDraft(two, [], attendance, pay, policy)).toEqual(['missing_overtime']);
+  });
 });
