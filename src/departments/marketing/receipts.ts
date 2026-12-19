@@ -1,8 +1,20 @@
+import type { ActionBinding } from "../action-approval";
 import { hashOf } from "../hash";
 
 /* Receipts: one hash-chained record per outcome. Anyone holding the chain can re-check it without the vendor. */
 
-export type Outcome = "logged_not_published" | "held_check_failed" | "owner_rejected" | "uncertain";
+export type Outcome =
+  | "logged_not_published"
+  | "held_check_failed"
+  | "owner_rejected"
+  | "uncertain"
+  /** The live tool definition no longer matches its pin. The tool was not called. */
+  | "refused_tool_drift"
+  /** The action guard refused the approval. The tool was not called. */
+  | "refused_approval";
+
+/** Outcomes where the tool was never called. They do not block a retry after the cause is fixed. */
+export const REFUSED_OUTCOMES: readonly Outcome[] = ["refused_tool_drift", "refused_approval"];
 
 export interface ApprovalRecord {
   decision: "approve" | "reject";
@@ -12,6 +24,8 @@ export interface ApprovalRecord {
   method: "demo-stub-no-passkey";
   approver_role: string;
   at: string;
+  /** Hashes that bind the approval to one exact action (tool, arguments, key, expiry). */
+  action?: ActionBinding;
 }
 
 export interface ReceiptBody {
@@ -45,8 +59,13 @@ export class ReceiptStore {
     return this.receipts[this.receipts.length - 1]?.receipt_hash ?? GENESIS;
   }
 
+  /** The receipt that closed this key. A refusal closes nothing: the tool was not called, so a retry is allowed. */
   byKey(key: string): Receipt | undefined {
-    return this.receipts.find((r) => r.idempotency_key === key);
+    return this.receipts.find((r) => r.idempotency_key === key && !REFUSED_OUTCOMES.includes(r.action.status));
+  }
+
+  refusals(): Receipt[] {
+    return this.receipts.filter((r) => REFUSED_OUTCOMES.includes(r.action.status));
   }
 
   append(body: Omit<ReceiptBody, "seq" | "prev_hash">): Receipt {

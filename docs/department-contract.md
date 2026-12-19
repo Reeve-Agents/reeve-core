@@ -46,11 +46,36 @@ plan (weekly calendar from sales)  ->  make (post drafts)  ->  check (claim-safe
 - **Publish**: `log.publish_draft` writes a log line. The receipt says `logged_not_published`.
 - **Receipts** (`receipts.ts`): hash-chained, one per outcome, with the idempotency key. A second run of the same week adds nothing.
 
+## Action guards (pinned tools, approval bound to the action)
+
+Source: `src/departments/pinning.ts`, `src/departments/action-approval.ts`, `src/departments/guard-audit.ts`.
+
+```
+live connector definition -> checkToolPin (hash vs contract) -> ActionGuard.run (approval vs exact action) -> tool
+        drift: refused_tool_drift receipt          mismatch or replay: refused_approval receipt
+```
+
+- **Pinned tools.** Every enabled tool carries `definition_hash` (name, description, input schema, mode, scopes as canonical JSON) and `definition_parts` (description hash, schema hash) so the reason can say what moved. `checkToolPin` refuses on a changed description (tool poisoning), a changed schema (even a narrower one), mode change, a scope added or removed, a missing tool, two live tools with the same name.
+- **Approval bound to the action.** `ActionGuard.grant` hashes contract hash, tool, canonical arguments, idempotency key and expiry. `run` refuses changed arguments, another key, an expired approval (default 15 minutes, maximum 24 hours), a tampered expiry, a replay after success, a used key with different arguments, a retry after an uncertain outcome and a double click. A tool that throws closes its key as uncertain. Irreversible tools are refused outright until a real passkey exists.
+- **Receipts.** `refused_tool_drift` and `refused_approval` are receipted with the code and reason. A refusal is not a result, so a later run of the same week still goes through.
+- **Planted defects.** `plantedPinDefects` (20) and `plantedApprovalDefects` (22) run through the real guards. A defect that is not refused for the expected code is a survivor, and one that really ran the tool is also listed as executed. `test/guard-audit.test.ts` expects zero survivors and weakens each guard on purpose to prove survivors show up.
+
+Real: hash pins in the contract, the checker, the hash binding with expiry and a one-shot key ledger, the wiring into the Marketing loop, the receipts, the two audits.
+
+Stub: the approval method stays `demo-stub-no-passkey`. The guard accepts only approvals it issued itself in this process, kept in memory, so a re-hashed forgery is refused, but there is no signature and nothing survives a restart (`ActionGuard.fromReceipts` rebuilds the key ledger, not the issued approvals). Publish is still log-only. No real connector is called.
+
+Open questions:
+
+- `[AWAITING DECISION: approval lifetime]` 15 minutes default and 24 hours maximum are placeholders (Hans).
+- `[AWAITING DECISION: real WebAuthn passkey or a server HMAC signature]` over the action hash (Hans).
+- Pins are trust on first use: a poisoned description pinned on day one is not seen. A human must review at pin time, for example on the hub card.
+- Where the ledger and issued approvals are stored, and where the Operator in `reeve-api` enforces both guards.
+
 ## Real and stub
 
 | Part | State |
 |---|---|
-| Contract schema and validator, cost gate, plan, check, planted-defect audit, approval binding, receipt chain, pause switch | real code, tested on synthetic data |
+| Contract schema and validator, cost gate, plan, check, planted-defect audit, approval binding, tool pinning, action-bound approval, receipt chain, pause switch | real code, tested on synthetic data |
 | Log publisher | stub, writes to memory only |
 | Owner approval method | stub: `demo-stub-no-passkey` |
 | Model Worker | optional, mocked in tests; the Rp0 cap means a real model is never called |

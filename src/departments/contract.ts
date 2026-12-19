@@ -18,6 +18,8 @@ export const AWAITING = /^\[AWAITING (DATA|DECISION): .+\]$/;
 const MoneyOrAwaiting = z.union([z.number().int().min(0), z.string().regex(AWAITING)]);
 
 export const ToolMode = z.enum(["read", "write", "irreversible"]);
+export type ToolMode = z.infer<typeof ToolMode>;
+const Sha256 = z.string().regex(/^[a-f0-9]{64}$/, "a sha-256 hash in lowercase hex");
 export const ApprovalLevel = z.enum(["none", "owner_ask", "passkey"]);
 export const ConnectorStatus = z.enum(["exists", "stub", "new"]);
 
@@ -30,6 +32,10 @@ export const DepartmentTool = z.object({
   approval: ApprovalLevel,
   enabled: z.boolean().describe("A tool that is listed but not enabled can never be called"),
   idempotency_key: z.array(z.string()).describe("Fields that make one action unique, empty for reads"),
+  /** Hash of the tool definition the owner reviewed (name, description, input schema, mode, scopes). See pinning.ts. */
+  definition_hash: Sha256.optional(),
+  /** Hashes of two parts of that definition, only so a refusal can say which part drifted. */
+  definition_parts: z.object({ description_hash: Sha256, input_schema_hash: Sha256 }).optional(),
 });
 export type DepartmentTool = z.infer<typeof DepartmentTool>;
 
@@ -98,7 +104,7 @@ export const DepartmentContract = z.object({
   approval_gate: z.object({
     required_for: z.array(z.string()),
     /** What the approval is bound to; both must be present so an edit after approval voids it. */
-    bound_to: z.array(z.enum(["artifact_hash", "contract_hash", "args_hash"])),
+    bound_to: z.array(z.enum(["artifact_hash", "contract_hash", "args_hash", "action_hash"])),
     approver: z.string(),
   }),
   idempotency: z.object({ key_parts: z.array(z.string()), uncertain_outcome: z.enum(["report_and_stop", "retry"]) }),
@@ -154,6 +160,7 @@ export function validateDepartmentContract(c: DepartmentContract): ContractIssue
     if (t.mode === "irreversible" && t.approval !== "passkey") add("IRREVERSIBLE_WITHOUT_PASSKEY", "approval", `${t.id} cannot be undone and must need a passkey`);
     if (t.mode !== "read" && t.idempotency_key.length === 0) add("WRITE_TOOL_WITHOUT_IDEMPOTENCY", "permission", `${t.id} has no idempotency key`);
     if (t.enabled && t.scopes.some((s) => AWAITING.test(s))) add("ENABLED_TOOL_WITH_UNKNOWN_SCOPE", "honesty", `${t.id} is enabled but its scope is still unknown`);
+    if (t.enabled && !t.definition_hash) add("ENABLED_TOOL_NOT_PINNED", "permission", `${t.id} is enabled but its definition is not pinned by hash`);
     if (t.enabled && !k.revocable) add("ENABLED_TOOL_NOT_REVOCABLE", "permission", `${t.id} sits on a connector the owner cannot revoke`);
     if (c.permissions.autonomy === "draft_only" && t.enabled && t.effect === "external")
       add("DRAFT_ONLY_WITH_EXTERNAL_TOOL", "permission", `${t.id} is enabled but the department is draft only`);
@@ -194,6 +201,7 @@ export function validateDepartmentContract(c: DepartmentContract): ContractIssue
   const hasWrites = tools.some(({ t }) => t.mode !== "read");
   if (hasWrites && ag.required_for.length === 0) add("APPROVAL_GATE_EMPTY", "approval", "the department has writes but the gate holds nothing for approval");
   if (hasWrites && !(ag.bound_to.includes("artifact_hash") || ag.bound_to.includes("args_hash"))) add("APPROVAL_NOT_BOUND_TO_ARTIFACT", "approval", "approval is not bound to the artifact or arguments hash");
+  if (hasWrites && !ag.bound_to.includes("action_hash")) add("APPROVAL_NOT_BOUND_TO_ACTION", "approval", "approval is not bound to the exact action (tool, arguments, idempotency key, expiry)");
   if (hasWrites && !ag.bound_to.includes("contract_hash")) add("APPROVAL_NOT_BOUND_TO_CONTRACT", "approval", "approval is not bound to the contract hash");
 
   // Idempotency.

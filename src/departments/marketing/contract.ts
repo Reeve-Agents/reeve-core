@@ -1,4 +1,6 @@
 import { DepartmentContract } from "../contract";
+import { pinOf } from "../pinning";
+import { logPublishDefinition, sheetsReadDefinition } from "./tools";
 
 /*
  * The Marketing and Content department as a contract. Status stays "draft": the loop is tested on
@@ -39,7 +41,7 @@ export const marketingContract: DepartmentContract = DepartmentContract.parse({
       id: "sheets",
       status: "exists",
       revocable: true,
-      tools: [{ id: "sheets.read_rows", mode: "read", effect: "none", scopes: ["spreadsheets.readonly"], approval: "none", enabled: true, idempotency_key: [] }],
+      tools: [{ id: "sheets.read_rows", mode: "read", effect: "none", scopes: ["spreadsheets.readonly"], approval: "none", enabled: true, idempotency_key: [], ...pinOf(sheetsReadDefinition) }],
     },
     {
       id: "meko",
@@ -51,7 +53,7 @@ export const marketingContract: DepartmentContract = DepartmentContract.parse({
       id: "log",
       status: "stub",
       revocable: true,
-      tools: [{ id: "log.publish_draft", mode: "write", effect: "internal", scopes: ["log.append"], approval: "owner_ask", enabled: true, idempotency_key: ["business_id", "slot_id", "artifact_hash"] }],
+      tools: [{ id: "log.publish_draft", mode: "write", effect: "internal", scopes: ["log.append"], approval: "owner_ask", enabled: true, idempotency_key: ["business_id", "slot_id", "artifact_hash"], ...pinOf(logPublishDefinition) }],
     },
     {
       id: "instagram",
@@ -78,7 +80,7 @@ export const marketingContract: DepartmentContract = DepartmentContract.parse({
   },
   model_limits: { allowed_models: ["claude-haiku-5-5"], max_calls_per_run: 12, max_input_tokens_per_call: 1500, max_output_tokens_per_call: 400 },
   cost_gate: { currency: "IDR", cap_per_run_idr: 0, cap_per_period_idr: 0, period: "month", on_exceed: "refuse_before_call", on_unknown_price: "refuse", approver: "owner" },
-  approval_gate: { required_for: ["log.publish_draft", "instagram.create_post"], bound_to: ["artifact_hash", "contract_hash"], approver: "owner" },
+  approval_gate: { required_for: ["log.publish_draft", "instagram.create_post"], bound_to: ["artifact_hash", "contract_hash", "action_hash"], approver: "owner" },
   idempotency: { key_parts: ["business_id", "slot_id", "artifact_hash"], uncertain_outcome: "report_and_stop" },
   evidence: ["input_refs", "validator_result", "owner_approval", "receipt", "usage_cost"],
   fallback: [

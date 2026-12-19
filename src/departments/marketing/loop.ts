@@ -1,16 +1,24 @@
 import { hashOf } from "../hash";
 import { contractHash, enabledTools, validateDepartmentContract, type DepartmentContract } from "../contract";
+import { ActionGuard, bindingOf, type ActionRequest } from "../action-approval";
 import type { CostGate } from "../cost-gate";
+import { checkToolPin, type ToolDefinition } from "../pinning";
 import { checkDraft, type CheckResult } from "./check";
 import { makeDraft, type Writer } from "./make";
 import { planWeek } from "./plan";
 import type { ApprovalRecord, Outcome, Receipt, ReceiptStore } from "./receipts";
+import { logPublishDefinition } from "./tools";
 import type { Draft, MarketingInputs, Slot, WeekPlan } from "./types";
 
 /*
  * The marketing loop, draft only:
  *   plan -> make -> check -> (one retry) -> owner approval -> log-only publish -> receipt
  * Nothing is posted anywhere. The publish step writes a line to a log and says so.
+ *
+ * Two guards sit in front of the publish step:
+ *   1. the live tool definition must match the pin in the contract (tool drift is refused);
+ *   2. the owner approval is bound to the exact action: tool, arguments, key and expiry.
+ * A refusal writes a receipt and never calls the tool.
  */
 
 export interface PublishRequest {
@@ -23,6 +31,8 @@ export interface PublishRequest {
 export interface Publisher {
   /** Must be a tool the contract lists and enables. */
   tool: string;
+  /** The definition this publisher serves now. Compared with the pin in the contract before every call. */
+  definition(): ToolDefinition;
   publish(req: PublishRequest): Promise<{ status: "logged_not_published"; ref: string }>;
 }
 
@@ -30,6 +40,9 @@ export interface Publisher {
 export class LogPublisher implements Publisher {
   readonly tool = "log.publish_draft";
   readonly entries: PublishRequest[] = [];
+  definition(): ToolDefinition {
+    return logPublishDefinition;
+  }
   async publish(req: PublishRequest) {
     this.entries.push(req);
     return { status: "logged_not_published" as const, ref: `log-${this.entries.length}` };
@@ -61,6 +74,12 @@ export interface LoopOptions {
   /** The pause-all switch. Read before every item, so flipping it mid-run stops the rest. */
   controls: { paused: boolean };
   now?: () => string;
+  /** Binds approvals to exact actions. Default: a fresh guard whose key ledger is rebuilt from the receipts. */
+  guard?: ActionGuard;
+  /** What the connector offers right now. Default: the publisher's own definition. */
+  liveTools?: () => readonly ToolDefinition[];
+  /** How long an owner approval stays valid, in milliseconds. */
+  approvalTtlMs?: number;
 }
 
 export type ItemStatus = Outcome | "duplicate_skipped" | "paused";
@@ -111,6 +130,8 @@ export async function runMarketingLoop(o: LoopOptions): Promise<LoopResult> {
   const tool = enabledTools(o.contract).find((t) => t.id === o.publisher.tool);
   if (!tool) throw new Error(`TOOL_NOT_IN_CONTRACT: ${o.publisher.tool} is not an enabled tool of ${o.contract.id}`);
 
+  const guard = o.guard ?? ActionGuard.fromReceipts(o.store.receipts);
+  const liveTools = o.liveTools ?? (() => [o.publisher.definition()]);
   const cHash = contractHash(o.contract);
   const plan = planWeek(o.inputs, o.week_start);
   const items: ItemResult[] = [];
@@ -178,22 +199,43 @@ export async function runMarketingLoop(o: LoopOptions): Promise<LoopResult> {
     }
 
     verifyApproval(draft, approval, o.contract, slot.channel);
+    // The owner's yes becomes an approval bound to the exact action. Its clock starts now.
+    const args = { channel: slot.channel, slot_id: slot.id, text: draft.text };
+    const req: ActionRequest = { tool: tool.id, args, idempotency_key: key };
+    const bound = guard.grant(o.contract, req, "approve", now(), o.approvalTtlMs);
+    const approvalBound: ApprovalRecord = { ...approval, action: bindingOf(bound) };
     if (o.controls.paused) {
       items.push({ slot_id: slot.id, status: "paused", draft, check, receipt: null });
       continue;
     }
+
+    // Guard 1: the tool must still be the one the owner reviewed.
+    const pin = checkToolPin(o.contract, tool.id, liveTools());
+    if (!pin.ok) {
+      const receipt = o.store.append({ ...base, approval: approvalBound, action: { tool: tool.id, status: "refused_tool_drift", detail: `${pin.code}: ${pin.detail}` } });
+      items.push({ slot_id: slot.id, status: "refused_tool_drift", draft, check, receipt });
+      continue;
+    }
+
+    // Guard 2: the approval is bound to this exact action and runs only once, before it expires.
+    const ran = await guard.run(o.contract, req, bound, now(), () => o.publisher.publish({ idempotency_key: key, ...args }));
+
     let status: Outcome;
     let detail: string;
-    try {
-      const r = await o.publisher.publish({ idempotency_key: key, channel: slot.channel, slot_id: slot.id, text: draft.text });
-      status = r.status;
-      detail = `${r.ref}: written to the log only, nothing was posted`;
-    } catch (e) {
+    if (ran.status === "refused") {
+      const receipt = o.store.append({ ...base, approval: approvalBound, action: { tool: tool.id, status: "refused_approval", detail: `${ran.code}: ${ran.detail}` } });
+      items.push({ slot_id: slot.id, status: "refused_approval", draft, check, receipt });
+      continue;
+    }
+    if (ran.status === "done") {
+      status = ran.result.status;
+      detail = `${ran.result.ref}: written to the log only, nothing was posted`;
+    } else {
       // The outcome is unclear. Report it and stop; the same key is never retried automatically.
       status = "uncertain";
-      detail = `publisher failed: ${e instanceof Error ? e.message : String(e)}; the outcome is unknown`;
+      detail = `publisher failed: ${ran.error}; the outcome is unknown`;
     }
-    const receipt = o.store.append({ ...base, approval, action: { tool: tool.id, status, detail } });
+    const receipt = o.store.append({ ...base, approval: approvalBound, action: { tool: tool.id, status, detail } });
     items.push({ slot_id: slot.id, status, draft, check, receipt });
   }
 
