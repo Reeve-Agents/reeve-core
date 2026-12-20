@@ -44,6 +44,8 @@ describe("department contract: planted defects", () => {
     ["irreversible tool without a passkey", "IRREVERSIBLE_WITHOUT_PASSKEY", (c) => { tool(c, "instagram.create_post").approval = "owner_ask"; }],
     ["write tool without idempotency key", "WRITE_TOOL_WITHOUT_IDEMPOTENCY", (c) => { tool(c, "log.publish_draft").idempotency_key = []; }],
     ["enabled tool with an unknown scope", "ENABLED_TOOL_WITH_UNKNOWN_SCOPE", (c) => { tool(c, "log.publish_draft").scopes = ["[AWAITING DATA: scope]"]; }],
+    ["enabled tool without a pin", "ENABLED_TOOL_NOT_PINNED", (c) => { delete tool(c, "log.publish_draft").definition_hash; }],
+    ["writes exist but the approval is not bound to the action", "APPROVAL_NOT_BOUND_TO_ACTION", (c) => { c.approval_gate.bound_to = ["artifact_hash", "contract_hash"]; }],
     ["no pause switch", "NO_PAUSE_SWITCH", (c) => { c.permissions.pause_all = false; }],
     ["earned autonomy that is not built", "EARNED_AUTONOMY_NOT_BUILT", (c) => { c.permissions.autonomy = "earned"; }],
     ["maker is checker", "MAKER_IS_CHECKER", (c) => { c.agents[0]!.checks = true; }],
