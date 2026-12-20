@@ -11,7 +11,7 @@ function tool(c: DepartmentContract, id: string) {
   return t;
 }
 
-describe("department contract: marketing", () => {
+describe("BR-022: department contract: marketing", () => {
   it("is valid, stays a draft, and enables only the log stub and the read tool", () => {
     expect(validateDepartmentContract(marketingContract)).toEqual([]);
     expect(marketingContract.status).toBe("draft");
@@ -36,7 +36,7 @@ describe("department contract: marketing", () => {
   });
 });
 
-describe("department contract: planted defects", () => {
+describe("BR-022: department contract: planted defects", () => {
   const cases: Array<[string, string, (c: DepartmentContract) => void]> = [
     ["enabled external tool under draft_only", "DRAFT_ONLY_WITH_EXTERNAL_TOOL", (c) => { tool(c, "instagram.create_post").enabled = true; }],
     ["read tool with a write scope", "READ_TOOL_WITH_WRITE_POWER", (c) => { tool(c, "sheets.read_rows").scopes = ["spreadsheets"]; tool(c, "sheets.read_rows").scopes.push("sheets.write"); }],

@@ -33,7 +33,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("planted pin defects", () => {
+describe("BR-028: planted pin defects", () => {
   it("has at least 10 defects", () => {
     expect(plantedPinDefects.length).toBeGreaterThanOrEqual(10);
     expect(new Set(plantedPinDefects.map((d) => d.id)).size).toBe(plantedPinDefects.length);
@@ -73,7 +73,7 @@ describe("planted pin defects", () => {
   }
 });
 
-describe("planted approval defects", () => {
+describe("BR-027: planted approval defects", () => {
   it("has at least 10 defects", () => {
     expect(plantedApprovalDefects.length).toBeGreaterThanOrEqual(10);
     expect(new Set(plantedApprovalDefects.map((d) => d.id)).size).toBe(plantedApprovalDefects.length);

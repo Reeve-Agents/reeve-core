@@ -6,7 +6,7 @@ import { verifyReceiptExport } from '../src/departments/receipt-verifier';
 import { peopleContract } from '../src/departments/people/contract';
 import { exportPeopleReceipts } from '../src/departments/people/receipt-export';
 
-describe('people receipt export groundwork', () => {
+describe('BR-029, BR-030: people receipt export groundwork', () => {
   it('verifies a synthetic people receipt and catches a later edit', () => {
     const store = new ReceiptStore();
     const hash = hashOf('fixture');

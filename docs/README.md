@@ -12,3 +12,5 @@ The rules for working in this repo are in [CLAUDE.md](../CLAUDE.md) (same file i
 When a change here alters behaviour, update this repo's card in the hub in the same change.
 
 - Draft: [People and Staff department](people-department.md).
+
+Tests named after a business rule: a test or group of tests that proves a department rule (BR-022 to BR-030 in the hub) starts its title with the rule ID, for example `describe("BR-023: cost gate", ...)`. The hub check lists these files for each rule; it cannot read this repo, so keep the IDs in sync by hand.

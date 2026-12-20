@@ -17,7 +17,7 @@ function badSchedule(): PeopleDraftInput {
   d.shifts[0] = { ...d.shifts[0]!, end: 20 };
   return d;
 }
-describe('people demo guardrails', () => {
+describe('BR-030: people demo guardrails', () => {
   it('schedules fixture slots without checker violations', () => {
     const result = buildSchedule(cafePeople, cafeSlots, cafeLimits);
     expect(result.uncovered).toEqual([]);
@@ -39,7 +39,7 @@ describe('people demo guardrails', () => {
     doc.receipts[0]!.usage.cost_idr = 1;
     expect(verifyReceiptExport(JSON.stringify(doc))).toMatchObject({ ok: false, code: 'CONTENT_HASH' });
   });
-  it('refuses pay and cost before grant without writing a receipt', () => {
+  it('BR-023, BR-027, BR-030: refuses pay and cost before grant without writing a receipt', () => {
     const gate = new CostGate({ owner: 'owner', department: 'people', task: 'demo', cap_per_run_idr: 2, max_calls_per_run: 4 });
     const actions = new PeopleActions(gate);
     expect(actions.prepare(approvePayDefinition.name, 'week', 'pay-a', cleanDraft(), now)).toMatchObject({ ok: false, code: 'IRREVERSIBLE_NEEDS_PASSKEY' });

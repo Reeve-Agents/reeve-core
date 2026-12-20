@@ -8,7 +8,7 @@ const fixtures = [
   { name: "minimarket", inputs: MarketingInputs.parse(mmJson) },
 ];
 
-describe("checker on clean template text", () => {
+describe("BR-025: checker on clean template text", () => {
   for (const { name, inputs } of fixtures) {
     for (const slot of planWeek(inputs, "2026-12-21").slots) {
       it(`${name} ${slot.kind}: passes every rule`, () => {
@@ -22,7 +22,7 @@ describe("checker on clean template text", () => {
   }
 });
 
-describe("planted-defect audit", () => {
+describe("BR-025: planted-defect audit", () => {
   for (const { name, inputs } of fixtures) {
     for (const slot of planWeek(inputs, "2026-12-21").slots) {
       it(`${name} ${slot.kind}: no planted defect survives`, () => {
@@ -60,7 +60,7 @@ describe("planted-defect audit", () => {
   });
 });
 
-describe("named claim rules", () => {
+describe("BR-025: named claim rules", () => {
   const { inputs } = fixtures[1]!;
   const plan = planWeek(inputs, "2026-12-21");
   const offer = plan.slots.find((s) => s.kind === "offer_card")!;

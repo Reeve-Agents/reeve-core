@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("grant", () => {
+describe("BR-027: grant", () => {
   it("binds the approval to contract, tool, arguments, key and expiry, and keeps the method honest", () => {
     const g = new ActionGuard();
     const a = g.grant(marketingContract, req(), "approve", NOW);
@@ -41,7 +41,7 @@ describe("grant", () => {
   });
 });
 
-describe("run", () => {
+describe("BR-027: run", () => {
   it("runs once with the exact approved action", async () => {
     const g = new ActionGuard();
     const a = g.grant(marketingContract, req(), "approve", NOW);
@@ -151,7 +151,7 @@ describe("run", () => {
   });
 });
 
-describe("fromReceipts", () => {
+describe("BR-027: fromReceipts", () => {
   it("rebuilds the key ledger so a restart cannot replay a success or retry an unknown outcome", async () => {
     const g0 = new ActionGuard();
     const a = g0.grant(marketingContract, req(), "approve", NOW);

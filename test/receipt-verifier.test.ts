@@ -23,7 +23,7 @@ async function cleanFile(): Promise<string> {
   return serializeReceiptExport(exportMarketingReceipts(store.receipts, marketingContract));
 }
 
-describe("pure sha256 and canonical json", () => {
+describe("BR-029: pure sha256 and canonical json", () => {
   it("matches node crypto at padding boundaries and with unicode", () => {
     for (const n of [0, 1, 55, 56, 57, 63, 64, 65, 119, 120, 128, 1000]) {
       const s = "a".repeat(n);
@@ -38,7 +38,7 @@ describe("pure sha256 and canonical json", () => {
   });
 });
 
-describe("export", () => {
+describe("BR-029: export", () => {
   it("has the versioned envelope and verifies on a mixed store", async () => {
     const store = await buildRichStore();
     expect(verifyChain(store.receipts)).toEqual({ ok: true });
@@ -83,7 +83,7 @@ describe("export", () => {
   });
 });
 
-describe("verifier basics", () => {
+describe("BR-029: verifier basics", () => {
   it("accepts a clean file with an English and an Indonesian message", async () => {
     const v = verifyReceiptExport(await cleanFile());
     expect(v.ok).toBe(true);
@@ -132,7 +132,7 @@ describe("verifier basics", () => {
   });
 });
 
-describe("planted defects", () => {
+describe("BR-029: planted defects", () => {
   it("covers at least 12 distinct tampering kinds", () => {
     expect(plantedReceiptDefects.length).toBe(56);
     expect(new Set(plantedReceiptDefects.map((d) => d.id)).size).toBe(plantedReceiptDefects.length);

@@ -3,7 +3,7 @@ import { buildSchedule, checkDraft, makePayDraft, type Person, type Policy } fro
 
 const people: Person[] = [{ key: 'staff-a', available: [0, 1, 2, 3, 4, 5], leave: [2], hourlyRate: 20 }];
 const policy: Policy = { maxShift: 8, minHourly: 15, overtimeAfter: 8, overtimeMultiplier: 1.5 };
-describe('people draft', () => {
+describe('BR-030: people draft', () => {
   it('leaves a shift uncovered while the person is on leave', () => {
     expect(buildSchedule(people, [{ day: 2, start: 8, end: 16 }], { maxDailyHours: 8, maxWeeklyHours: 40, minRestHours: 10 }).uncovered).toEqual([0]);
   });

@@ -31,7 +31,7 @@ function pageVerifier(html: string): (text: string, o?: VerifyOptions) => unknow
   return (t, o) => JSON.parse(JSON.stringify(fn(t, o ?? {})));
 }
 
-describe("offline verifier page", () => {
+describe("BR-029: offline verifier page", () => {
   it("the committed page is exactly what the build produces (no drift)", () => {
     expect(committed).toBe(buildVerifierPageHtml(verifierSource));
   });

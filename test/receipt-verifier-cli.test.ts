@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("verify-receipts CLI", () => {
+describe("BR-029: verify-receipts CLI", () => {
   it("exit 0 on a clean file", () => {
     const r = run(clean);
     expect(r.status).toBe(0);

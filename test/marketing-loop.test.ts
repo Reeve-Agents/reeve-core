@@ -55,7 +55,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("loop end to end, draft only", () => {
+describe("BR-024: loop end to end, draft only", () => {
   for (const { name, inputs } of fixtures) {
     it(`${name}: plans, drafts, checks, asks the owner, logs and writes receipts at Rp0`, async () => {
       const r = run(inputs);
@@ -108,7 +108,7 @@ describe("loop end to end, draft only", () => {
   });
 });
 
-describe("cost gate", () => {
+describe("BR-023: cost gate", () => {
   it("refuses a model call BEFORE it is made when the cap is Rp0, and falls back to the template", async () => {
     const m = mockModel();
     const r = run(fixtures[0]!.inputs, { writer: m.writer });
@@ -175,7 +175,7 @@ describe("cost gate", () => {
   });
 });
 
-describe("check, retry and hold", () => {
+describe("BR-025: check, retry and hold", () => {
   it("one retry with feedback fixes a model draft that broke a rule", async () => {
     const bad = "Mi Instan Goreng diskon 40% hari ini, Rp3.500.";
     const m = mockModel({ texts: [bad] });
@@ -207,7 +207,7 @@ describe("check, retry and hold", () => {
   });
 });
 
-describe("approval is bound to one text and one contract", () => {
+describe("BR-026: approval is bound to one text and one contract", () => {
   const { inputs } = fixtures[0]!;
   const slot = planWeek(inputs, WEEK).slots[0]!;
   const text = renderTemplate(slot, inputs);
@@ -234,7 +234,7 @@ describe("approval is bound to one text and one contract", () => {
   });
 });
 
-describe("log-only publish stub", () => {
+describe("BR-024: log-only publish stub", () => {
   it("only the log tool is used and every receipt says it was not published", async () => {
     const r = run(fixtures[0]!.inputs);
     await r.go();
@@ -255,7 +255,7 @@ describe("log-only publish stub", () => {
   });
 });
 
-describe("idempotency and uncertain outcomes", () => {
+describe("BR-027: idempotency and uncertain outcomes", () => {
   it("a second run of the same week makes no new receipts and no new log lines", async () => {
     const store = new ReceiptStore();
     const publisher = new LogPublisher();
@@ -288,7 +288,7 @@ describe("idempotency and uncertain outcomes", () => {
   });
 });
 
-describe("pause-all switch", () => {
+describe("BR-022: pause-all switch", () => {
   it("stops everything when paused before the run", async () => {
     const r = run(fixtures[0]!.inputs);
     r.controls.paused = true;
@@ -308,7 +308,7 @@ describe("pause-all switch", () => {
   });
 });
 
-describe("receipt chain", () => {
+describe("BR-029: receipt chain", () => {
   it("detects an edited, removed or reordered receipt", async () => {
     const r = run(fixtures[1]!.inputs);
     await r.go();
@@ -335,7 +335,7 @@ describe("receipt chain", () => {
   });
 });
 
-describe("action guards in the loop", () => {
+describe("BR-027, BR-028: action guards in the loop", () => {
   it("every receipt carries the approval binding, without the text", async () => {
     const r = run(fixtures[0]!.inputs);
     await r.go();
