@@ -15,7 +15,9 @@
   "repository": "github:Reeve-Agents/reeve-core",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "node scripts/check.mjs",
+    "hooks:install": "git config core.hooksPath .githooks && echo \"hooks on: .githooks\""
   },
   "dependencies": {
     "zod": "^4.6.7"
