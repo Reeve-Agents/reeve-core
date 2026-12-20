@@ -6,7 +6,7 @@ import { MarketingInputs, discountedPrice, offerValidOn, planWeek } from "../src
 const kos = MarketingInputs.parse(kosJson);
 const mm = MarketingInputs.parse(mmJson);
 
-describe("marketing fixtures", () => {
+describe("BR-024: marketing fixtures", () => {
   it("are made-up example businesses with no contact data", () => {
     const text = JSON.stringify([kosJson, mmJson]);
     expect(text).not.toMatch(/@/);
@@ -17,7 +17,7 @@ describe("marketing fixtures", () => {
   });
 });
 
-describe("planWeek", () => {
+describe("BR-024: planWeek", () => {
   it("builds a five-slot week from the last full sales week", () => {
     const plan = planWeek(kos, "2026-12-21");
     expect(plan.slots.map((s) => s.kind)).toEqual(["bestseller", "fact", "slow_mover", "offer_card", "weekly_recap"]);
@@ -80,7 +80,7 @@ describe("planWeek", () => {
   });
 });
 
-describe("offer helpers", () => {
+describe("BR-024: offer helpers", () => {
   it("rounds the discounted price down to whole rupiah and checks dates inclusively", () => {
     expect(discountedPrice(1200000, 10)).toBe(1080000);
     expect(discountedPrice(4500, 15)).toBe(3825);

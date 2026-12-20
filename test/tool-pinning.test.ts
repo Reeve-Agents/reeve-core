@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("tool definition hash", () => {
+describe("BR-028: tool definition hash", () => {
   it("is stable, and changes with every field that matters", () => {
     const base = definitionHash(logPublishDefinition);
     expect(definitionHash(clone(logPublishDefinition))).toBe(base);
@@ -43,7 +43,7 @@ describe("tool definition hash", () => {
   });
 });
 
-describe("checkToolPin on the marketing contract", () => {
+describe("BR-028: checkToolPin on the marketing contract", () => {
   it("accepts the definitions the owner pinned, and pins match tools.ts", () => {
     for (const d of marketingToolDefinitions) expect(checkToolPin(marketingContract, d.name, [d]).ok).toBe(true);
     expect(checkAllPins(marketingContract, marketingToolDefinitions).every((v) => v.ok)).toBe(true);

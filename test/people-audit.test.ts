@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { auditPeopleChecker } from '../src/departments/people/audit';
 import { auditPeopleActions } from '../src/departments/people/action-audit';
-describe('people planted defects', () => {
+describe('BR-030: people planted defects', () => {
   it('catches all known synthetic examples', () => {
     const result = auditPeopleChecker();
     expect(result.cleanPassed).toBe(true);
@@ -14,7 +14,7 @@ describe('people planted defects', () => {
   });
 });
 
-describe('people planted defects beyond the checker rules', () => {
+describe('BR-030: people planted defects beyond the checker rules', () => {
   it('catches every planted pay, guard, cost and receipt defect', async () => {
     const result = await auditPeopleActions();
     expect(result.cleanPassed).toBe(true);
