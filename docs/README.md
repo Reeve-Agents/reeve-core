@@ -10,3 +10,5 @@ All Reeve documentation lives in one hub, in the reeve-api repo. This folder onl
 
 The rules for working in this repo are in [CLAUDE.md](../CLAUDE.md) (same file in every Reeve repo; AGENTS.md is a copy).
 When a change here alters behaviour, update this repo's card in the hub in the same change.
+
+- Draft: [People and Staff department](people-department.md).

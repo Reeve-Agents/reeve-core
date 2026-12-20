@@ -22,3 +22,5 @@ export {
   type VerifyResult,
 } from "./receipt-verifier";
 export * as marketing from "./marketing";
+
+export * as people from "./people";

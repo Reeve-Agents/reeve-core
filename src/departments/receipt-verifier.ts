@@ -13,7 +13,7 @@
 export const RECEIPT_EXPORT_FORMAT = "reeve-receipt-export";
 export const RECEIPT_EXPORT_VERSION = 1;
 export const GENESIS_HASH = "0".repeat(64);
-export const SUPPORTED_DEPARTMENTS = ["marketing"];
+export const SUPPORTED_DEPARTMENTS = ["marketing", "people"];
 export const MAX_EXPORT_CHARS = 5_000_000;
 /** Same ceiling as the action guard: an approval lives at most one day. */
 export const MAX_BINDING_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -144,7 +144,7 @@ export const VERIFY_MESSAGES: Record<VerifyCode, { en: string; id: string }> = {
   FILE_TOO_LARGE: { en: "the file is larger than this checker reads (5 MB)", id: "berkas lebih besar dari batas pemeriksa ini (5 MB)" },
   BAD_FORMAT: { en: "this is not a Reeve receipt export (wrong format id)", id: "ini bukan ekspor struk Reeve (id format salah)" },
   UNSUPPORTED_VERSION: { en: "this export version is not supported (this checker reads version 1)", id: "versi ekspor ini tidak didukung (pemeriksa ini membaca versi 1)" },
-  UNSUPPORTED_DEPARTMENT: { en: "unknown department (this checker reads: marketing)", id: "departemen tidak dikenal (pemeriksa ini membaca: marketing)" },
+  UNSUPPORTED_DEPARTMENT: { en: "unknown department (this checker reads: marketing, people)", id: "departemen tidak dikenal (pemeriksa ini membaca: marketing, people)" },
   BAD_SHAPE: { en: "a field is missing or has the wrong type", id: "ada kolom yang hilang atau salah tipe" },
   UNKNOWN_FIELD: { en: "an extra field that the format does not allow", id: "ada kolom tambahan yang tidak diizinkan format" },
   FREE_TEXT_PRESENT: { en: "free text is present, but an export holds hashes only", id: "ada teks bebas, padahal ekspor hanya berisi hash" },
