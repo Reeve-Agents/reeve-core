@@ -17,6 +17,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "build:verifier": "node scripts/build-verifier-page.mjs",
+    "verify:receipts": "node scripts/verify-receipts.mjs",
     "check": "node scripts/check.mjs",
     "hooks:install": "git config core.hooksPath .githooks && echo \"hooks on: .githooks\""
   },

@@ -71,6 +71,12 @@ Open questions:
 - Pins are trust on first use: a poisoned description pinned on day one is not seen. A human must review at pin time, for example on the hub card.
 - Where the ledger and issued approvals are stored, and where the Operator in `reeve-api` enforces both guards.
 
+## Independent receipt verifier
+
+Source: `src/departments/receipt-verifier.ts`, `src/departments/marketing/receipt-export.ts`, `verifier/receipt-verifier.html`. Full note: [receipt-verifier.md](receipt-verifier.md).
+
+A person without Reeve, an account or network can check an exported receipt file: drop it on the offline page, or run `npm run verify:receipts -- <file>`. The export holds hashes and outcomes only (free text is replaced by its hash). The check proves the file was not edited after export; it does not prove the business facts, a real passkey approval, or that the file is the latest one (that needs a head hash from outside). 56 planted defects, zero survivors. Stub: approval method, publishing of the expected head hash.
+
 ## Real and stub
 
 | Part | State |
