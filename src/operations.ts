@@ -38,17 +38,26 @@ export interface OperationAction {
   detail: string;
 }
 
+/** Details retained for an owner to resolve an uncertain outbound action. */
+export interface SendCheckDetails {
+  createdAt: string;
+  actionKey: string;
+  call: { connector: string; tool: string; args: Record<string, unknown> };
+  ref: string;
+}
+
 export interface OperationException {
   id: string;
   date: string;
   tenant: string;
-  kind: "overpayment" | "refund_request" | "kpi_alert";
+  kind: "overpayment" | "refund_request" | "kpi_alert" | "send_check";
   amount: number;
   text: string;
-  status: "open" | "kept_as_credit" | "refunded" | "noted";
+  status: "open" | "kept_as_credit" | "refunded" | "noted" | "declined";
   /** Above the rulebook's refund limit: refunding needs the owner's passkey. */
   needsPasskey: boolean;
   refundId?: string;
+  sendCheck?: SendCheckDetails;
 }
 
 export interface OperationRecord {
@@ -92,7 +101,7 @@ export interface HeldAction {
   date: string;
   key: string;
   rule: string;
-  kind: "approval_request" | "blocked" | "kpi_alert";
+  kind: "approval_request" | "blocked" | "kpi_alert" | "send_check";
   tool?: string;
   connector?: string;
   args?: Record<string, string>;
@@ -100,6 +109,7 @@ export interface HeldAction {
   text: string;
   status: "open" | "approved" | "declined" | "noted";
   needsPasskey: boolean;
+  sendCheck?: SendCheckDetails;
 }
 
 export interface GenericOperationRecord {
