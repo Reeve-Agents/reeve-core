@@ -1,0 +1,77 @@
+import { hashOf } from "../hash";
+
+/* Receipts: one hash-chained record per outcome. Anyone holding the chain can re-check it without the vendor. */
+
+export type Outcome = "logged_not_published" | "held_check_failed" | "owner_rejected" | "uncertain";
+
+export interface ApprovalRecord {
+  decision: "approve" | "reject";
+  artifact_hash: string;
+  contract_hash: string;
+  /** Honest label: no passkey exists yet, the owner click is a stand-in. */
+  method: "demo-stub-no-passkey";
+  approver_role: string;
+  at: string;
+}
+
+export interface ReceiptBody {
+  seq: number;
+  prev_hash: string;
+  idempotency_key: string;
+  business_id: string;
+  week_start: string;
+  slot_id: string;
+  input_hash: string;
+  contract_hash: string;
+  artifact_hash: string;
+  writer: string;
+  check: { passed: boolean; rules_run: number; issue_rules: string[] };
+  approval: ApprovalRecord | null;
+  action: { tool: string; status: Outcome; detail: string } ;
+  usage: { calls: number; input_tokens: number; output_tokens: number; cost_idr: number; fallback: string | null };
+  at: string;
+}
+
+export interface Receipt extends ReceiptBody {
+  receipt_hash: string;
+}
+
+export const GENESIS = "0".repeat(64);
+
+export class ReceiptStore {
+  readonly receipts: Receipt[] = [];
+
+  get head(): string {
+    return this.receipts[this.receipts.length - 1]?.receipt_hash ?? GENESIS;
+  }
+
+  byKey(key: string): Receipt | undefined {
+    return this.receipts.find((r) => r.idempotency_key === key);
+  }
+
+  append(body: Omit<ReceiptBody, "seq" | "prev_hash">): Receipt {
+    const full: ReceiptBody = { ...body, seq: this.receipts.length + 1, prev_hash: this.head };
+    const receipt: Receipt = { ...full, receipt_hash: hashOf(full) };
+    this.receipts.push(receipt);
+    return receipt;
+  }
+}
+
+export interface ChainVerdict {
+  ok: boolean;
+  broken_at?: number;
+  reason?: string;
+}
+
+/** Re-computes every hash. Any edited, removed or reordered receipt breaks the chain. */
+export function verifyChain(receipts: readonly Receipt[]): ChainVerdict {
+  let prev = GENESIS;
+  for (const [i, r] of receipts.entries()) {
+    const { receipt_hash, ...body } = r;
+    if (r.seq !== i + 1) return { ok: false, broken_at: i + 1, reason: "SEQUENCE" };
+    if (r.prev_hash !== prev) return { ok: false, broken_at: i + 1, reason: "PREV_HASH" };
+    if (hashOf(body) !== receipt_hash) return { ok: false, broken_at: i + 1, reason: "CONTENT" };
+    prev = receipt_hash;
+  }
+  return { ok: true };
+}

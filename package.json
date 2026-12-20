@@ -8,6 +8,7 @@
     "./simview": "./src/simview.ts",
     "./packs": "./src/packs/index.ts",
     "./revision": "./src/revision.ts",
+    "./departments": "./src/departments/index.ts",
     "./fixtures-dir": "./src/fixtures-dir.ts",
     "./fixtures/*": "./fixtures/*"
   },

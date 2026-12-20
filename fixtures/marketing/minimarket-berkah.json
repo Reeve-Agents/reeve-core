@@ -1,0 +1,188 @@
+{
+  "business": {
+    "id": "minimarket-berkah-demo",
+    "name": "Minimarket Berkah",
+    "kind": "minimarket",
+    "language": "id"
+  },
+  "catalogue": [
+    {
+      "sku": "MM-MIE",
+      "name": "Mi Instan Goreng",
+      "price_idr": 3500,
+      "unit": "bungkus"
+    },
+    {
+      "sku": "MM-AQA",
+      "name": "Air Mineral 600ml",
+      "price_idr": 4000,
+      "unit": "botol"
+    },
+    {
+      "sku": "MM-TEH",
+      "name": "Teh Kotak 250ml",
+      "price_idr": 4500,
+      "unit": "kotak"
+    },
+    {
+      "sku": "MM-MNY",
+      "name": "Minyak Goreng 1 liter",
+      "price_idr": 18000,
+      "unit": "botol"
+    },
+    {
+      "sku": "MM-BRS",
+      "name": "Beras Pandan 5 kg",
+      "price_idr": 68000,
+      "unit": "kantong"
+    }
+  ],
+  "approved_offers": [
+    {
+      "id": "offer-teh-akhir-pekan",
+      "sku": "MM-TEH",
+      "kind": "fixed_price",
+      "price_idr": 3500,
+      "valid_from": "2026-12-26",
+      "valid_to": "2026-12-27",
+      "wording_allowed": [
+        "promo"
+      ]
+    }
+  ],
+  "sales": [
+    {
+      "week_start": "2026-11-23",
+      "sku": "MM-MIE",
+      "units": 190,
+      "revenue_idr": 665000
+    },
+    {
+      "week_start": "2026-11-23",
+      "sku": "MM-AQA",
+      "units": 170,
+      "revenue_idr": 680000
+    },
+    {
+      "week_start": "2026-11-23",
+      "sku": "MM-TEH",
+      "units": 80,
+      "revenue_idr": 360000
+    },
+    {
+      "week_start": "2026-11-23",
+      "sku": "MM-MNY",
+      "units": 55,
+      "revenue_idr": 990000
+    },
+    {
+      "week_start": "2026-11-23",
+      "sku": "MM-BRS",
+      "units": 20,
+      "revenue_idr": 1360000
+    },
+    {
+      "week_start": "2026-11-30",
+      "sku": "MM-MIE",
+      "units": 200,
+      "revenue_idr": 700000
+    },
+    {
+      "week_start": "2026-11-30",
+      "sku": "MM-AQA",
+      "units": 165,
+      "revenue_idr": 660000
+    },
+    {
+      "week_start": "2026-11-30",
+      "sku": "MM-TEH",
+      "units": 90,
+      "revenue_idr": 405000
+    },
+    {
+      "week_start": "2026-11-30",
+      "sku": "MM-MNY",
+      "units": 62,
+      "revenue_idr": 1116000
+    },
+    {
+      "week_start": "2026-11-30",
+      "sku": "MM-BRS",
+      "units": 26,
+      "revenue_idr": 1768000
+    },
+    {
+      "week_start": "2026-12-07",
+      "sku": "MM-MIE",
+      "units": 205,
+      "revenue_idr": 717500
+    },
+    {
+      "week_start": "2026-12-07",
+      "sku": "MM-AQA",
+      "units": 185,
+      "revenue_idr": 740000
+    },
+    {
+      "week_start": "2026-12-07",
+      "sku": "MM-TEH",
+      "units": 100,
+      "revenue_idr": 450000
+    },
+    {
+      "week_start": "2026-12-07",
+      "sku": "MM-MNY",
+      "units": 58,
+      "revenue_idr": 1044000
+    },
+    {
+      "week_start": "2026-12-07",
+      "sku": "MM-BRS",
+      "units": 22,
+      "revenue_idr": 1496000
+    },
+    {
+      "week_start": "2026-12-14",
+      "sku": "MM-MIE",
+      "units": 210,
+      "revenue_idr": 735000
+    },
+    {
+      "week_start": "2026-12-14",
+      "sku": "MM-AQA",
+      "units": 180,
+      "revenue_idr": 720000
+    },
+    {
+      "week_start": "2026-12-14",
+      "sku": "MM-TEH",
+      "units": 95,
+      "revenue_idr": 427500
+    },
+    {
+      "week_start": "2026-12-14",
+      "sku": "MM-MNY",
+      "units": 60,
+      "revenue_idr": 1080000
+    },
+    {
+      "week_start": "2026-12-14",
+      "sku": "MM-BRS",
+      "units": 24,
+      "revenue_idr": 1632000
+    }
+  ],
+  "facts": [
+    {
+      "id": "fact-jam-buka",
+      "text": "Buka setiap hari, melayani pembelian eceran."
+    }
+  ],
+  "approved_links": [],
+  "channels": {
+    "instagram": {
+      "max_chars": 2200
+    }
+  },
+  "awaiting": []
+}
